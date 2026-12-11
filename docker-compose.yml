@@ -1,0 +1,11 @@
+services:
+  relay:
+    build: .
+    image: collab-relay:latest
+    container_name: collab-relay
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7466:7466"
+    environment:
+      PORT: "7466"
+      DIST_DIR: /app/dist
