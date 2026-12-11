@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f6f8">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0d10">
+  <meta name="referrer" content="no-referrer">
+  <title>omp collab sessions</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --fg: #121418;
+      --muted: #68707c;
+      --line: #e0e4ea;
+      --row: #ffffff;
+      --btn: #ffffff;
+      --accent: #0a7f3f;
+      --accent-fg: #ffffff;
+      --ok: #0a7f3f;
+      --warn: #8a5300;
+      --warn-bg: #fff3d6;
+      --bad: #b42318;
+      --bad-bg: #fde8e7;
+      --info: #1f5f9e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --shadow: 0 1px 2px rgba(16, 18, 22, .04);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0d10;
+        --fg: #e6e9ef;
+        --muted: #9099a6;
+        --line: #262d37;
+        --row: #0f1318;
+        --btn: #14181e;
+        --accent: #2ea043;
+        --accent-fg: #ffffff;
+        --ok: #3fb950;
+        --warn: #e3b341;
+        --warn-bg: #2a220f;
+        --bad: #ff7b72;
+        --bad-bg: #2d1516;
+        --info: #79c0ff;
+        --shadow: none;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: transparent;
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    }
+    main { max-width: 860px; margin: 0 auto; }
+    .top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 6px 2px 14px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 21px;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+    }
+    .statusline {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      margin-top: 7px;
+      color: var(--muted);
+      font: 11.5px/1.4 var(--mono);
+      overflow-wrap: anywhere;
+    }
+    .statusline .prompt { color: var(--accent); font-weight: 700; }
+    button {
+      font: inherit;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--btn);
+      color: var(--fg);
+      min-height: 40px;
+      padding: 0 13px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.55; cursor: default; transform: none; }
+    .banner {
+      margin: 0 0 12px;
+      padding: 9px 11px;
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--ok);
+      border-radius: 9px;
+      background: var(--row);
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .banner.bad { border-left-color: var(--bad); color: var(--bad); }
+    .list { border-top: 1px solid var(--line); }
+    .row {
+      display: grid;
+      grid-template-columns: 10px minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+      padding: 14px 2px;
+      border-bottom: 1px solid var(--line);
+    }
+    .row.waiting { box-shadow: inset 2px 0 0 var(--warn); padding-left: 10px; }
+    .row.offline { opacity: 0.65; }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.busy { animation: pulse 1.7s ease-out infinite; }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(46, 160, 67, .38); }
+      70% { box-shadow: 0 0 0 7px rgba(46, 160, 67, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(46, 160, 67, 0); }
+    }
+    .main { min-width: 0; }
+    .name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .name-row .name { flex: 1; }
+    .name {
+      font-weight: 600;
+      font-size: 14.5px;
+      line-height: 1.35;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .rename {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0.7;
+    }
+    .rename:hover { opacity: 1; border-color: var(--line); background: var(--btn); }
+    .rename:disabled { opacity: 0.35; cursor: default; }
+    .rename-input {
+      width: 100%;
+      height: 32px;
+      padding: 0 8px;
+      border: 1px solid var(--accent);
+      border-radius: 7px;
+      background: var(--btn);
+      color: var(--fg);
+      font: inherit;
+      font-size: 14px;
+      outline: none;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px 9px;
+      margin-top: 5px;
+      color: var(--muted);
+      font: 11px/1.5 var(--mono);
+    }
+    .meta > span { min-width: 0; }
+    .meta > span + span::before { content: "· "; color: var(--line); }
+    .state { font-weight: 600; white-space: nowrap; }
+    .state.ok { color: var(--ok); }
+    .state.wait { color: var(--warn); }
+    .state.bad { color: var(--bad); }
+    .state.idle { color: var(--muted); }
+    .state.info { color: var(--info); }
+    .meta .cwd, .meta .model {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .actions { display: flex; gap: 6px; }
+    .act {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 34px;
+      padding: 0 11px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--btn);
+      color: var(--fg);
+      font: inherit;
+      font-size: 12px;
+      text-decoration: none;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .act.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-fg);
+      font-weight: 600;
+    }
+    .act.disabled, .act[aria-disabled="true"] {
+      opacity: 0.42;
+      cursor: default;
+      pointer-events: none;
+    }
+    .empty {
+      margin: 24px 0;
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      border: 1px dashed var(--line);
+      border-radius: 12px;
+      line-height: 1.65;
+      font-size: 13px;
+    }
+    .empty .prompt { color: var(--accent); font-family: var(--mono); }
+    .empty strong { display: block; color: var(--fg); margin-bottom: 5px; }
+    footer {
+      margin: 20px 2px 0;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.6;
+    }
+    footer code { font: 11px var(--mono); }
+    @media (max-width: 640px) {
+      .top { align-items: flex-start; }
+      .row { grid-template-columns: 10px minmax(0, 1fr); }
+      .actions { grid-column: 2; justify-content: flex-start; margin-top: 6px; }
+      .meta .cwd, .meta .model { max-width: 100%; }
+      .name { white-space: normal; }
+      .rename { width: 32px; height: 32px; }
+      .act { height: 38px; padding: 0 13px; font-size: 12.5px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div>
+        <h1>omp collab</h1>
+        <div class="statusline"><span class="prompt">❯</span><span id="summary">загрузка…</span></div>
+      </div>
+      <button id="refresh" type="button">Обновить</button>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+    <section id="list" class="list" aria-live="polite"></section>
+    <div id="empty" class="empty" hidden>
+      <strong>Нет активных collab-сессий</strong>
+      <span class="prompt">❯</span> запустите <code>omp</code> с <code>collab.autoStart: control</code><br>
+      или выполните <code>/collab</code> в открытой сессии.
+    </div>
+
+    <footer>
+      Ссылка создаётся при открытии и не кэшируется. Control-ссылка = полный доступ к агенту.
+      Список обновляется каждые 3 секунды.
+    </footer>
+  </main>
+
+  <script>
+    const list = document.getElementById("list");
+    const empty = document.getElementById("empty");
+    const banner = document.getElementById("banner");
+    const summary = document.getElementById("summary");
+    const refreshButton = document.getElementById("refresh");
+
+    let refreshTimer = null;
+    let refreshing = false;
+    let editing = false;
+
+    const inputLabels = {
+      approval: "подтверждение",
+      ask: "вопрос",
+      dialog: "диалог",
+    };
+
+    function showBanner(message, bad) {
+      banner.textContent = message || "";
+      banner.hidden = !message;
+      banner.classList.toggle("bad", Boolean(bad));
+    }
+
+    function relativeTime(ms) {
+      if (!ms) return "";
+      const diff = Math.max(0, Date.now() - ms);
+      const minutes = Math.floor(diff / 60000);
+      if (minutes < 1) return "только что";
+      if (minutes < 60) return minutes + " мин назад";
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return hours + " ч назад";
+      return Math.floor(hours / 24) + " дн назад";
+    }
+
+    function plural(n, one, few, many) {
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod10 === 1 && mod100 !== 11) return one;
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+      return many;
+    }
+
+    function baseName(path) {
+      if (!path) return "";
+      const parts = path.split(/[\\/]/).filter(Boolean);
+      return parts[parts.length - 1] || path;
+    }
+
+    function stateOf(host) {
+      if (!host.relayConnected) return { key: "offline", label: "relay offline", glyph: "×", cls: "bad" };
+      if (host.inputRequired) {
+        return {
+          key: "waiting",
+          label: "ждёт " + (inputLabels[host.inputKind] || "ответа"),
+          glyph: "◐",
+          cls: "wait",
+        };
+      }
+      if (host.busy) return { key: "busy", label: "работает", glyph: "●", cls: "ok" };
+      if (host.access === "view") return { key: "view", label: "только просмотр", glyph: "◌", cls: "info" };
+      return { key: "idle", label: "простаивает", glyph: "○", cls: "idle" };
+    }
+
+    function makeAction(host, access, label, primary) {
+      const link = document.createElement("a");
+      link.className = "act" + (primary ? " primary" : "");
+      const url = new URL("open/" + encodeURIComponent(host.instanceId) + "/" + access, location.href);
+      link.href = url.toString();
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.referrerPolicy = "no-referrer";
+      link.textContent = label;
+      if (!host.relayConnected) {
+        link.classList.add("disabled");
+        link.setAttribute("aria-disabled", "true");
+        link.tabIndex = -1;
+        link.addEventListener("click", (event) => event.preventDefault());
+      }
+      return link;
+    }
+
+    function beginRename(host, nameNode, row) {
+      editing = true;
+      refreshButton.disabled = true;
+      const input = document.createElement("input");
+      input.className = "rename-input";
+      input.maxLength = 120;
+      input.setAttribute("aria-label", "Название сессии");
+      input.value = host.alias || "";
+      input.placeholder = host.sessionName || baseName(host.cwd) || "Название";
+      input.title = "Enter — сохранить, Esc — отменить, пусто — вернуть название OMP";
+      nameNode.replaceWith(input);
+      const renameButton = row.querySelector(".rename");
+      if (renameButton) renameButton.disabled = true;
+      input.focus();
+      input.select();
+
+      let finished = false;
+      const finish = async (save) => {
+        if (finished) return;
+        finished = true;
+        editing = false;
+        refreshButton.disabled = false;
+        if (!save) {
+          refresh();
+          return;
+        }
+        const alias = input.value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+        let failed = false;
+        try {
+          const response = await fetch(new URL("api/alias", location.href), {
+            method: "POST",
+            cache: "no-store",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ instanceId: host.instanceId, sessionId: host.sessionId, alias }),
+          });
+          if (!response.ok) failed = true;
+        } catch {
+          failed = true;
+        }
+        await refresh();
+        if (failed) showBanner("Не удалось переименовать сессию.", true);
+      };
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finish(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener("blur", () => finish(true));
+    }
+
+    function makeRow(host) {
+      const state = stateOf(host);
+      const name = host.alias || host.sessionName || baseName(host.cwd) || host.instanceId.slice(0, 8);
+      const row = document.createElement("article");
+      row.className = "row" + (state.key === "waiting" ? " waiting" : "") + (state.key === "offline" ? " offline" : "");
+
+      const dot = document.createElement("span");
+      dot.className = "dot" + (state.key === "busy" ? " busy" : "");
+      dot.style.background = `var(--${state.cls === "ok" ? "ok" : state.cls === "wait" ? "warn" : state.cls === "bad" ? "bad" : state.cls === "info" ? "info" : "muted"})`;
+
+      const main = document.createElement("div");
+      main.className = "main";
+      const nameRow = document.createElement("div");
+      nameRow.className = "name-row";
+      const title = document.createElement("div");
+      title.className = "name";
+      title.textContent = name;
+      title.title = host.alias
+        ? host.alias + " · авто: " + (host.sessionName || host.cwd || host.instanceId)
+        : host.sessionName || host.cwd || host.instanceId;
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "rename";
+      rename.textContent = "✎";
+      rename.title = "Переименовать; пусто — вернуть название OMP";
+      rename.setAttribute("aria-label", "Переименовать сессию");
+      rename.addEventListener("click", () => beginRename(host, title, nameRow));
+      nameRow.append(title, rename);
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+
+      const status = document.createElement("span");
+      status.className = "state " + state.cls;
+      status.textContent = state.glyph + " " + state.label;
+      meta.append(status);
+
+      const cwd = document.createElement("span");
+      cwd.className = "cwd";
+      cwd.textContent = host.cwd ? host.cwd.replace(/^\/home\/ai(?=\/|$)/, "~") : "";
+      cwd.title = host.cwd || "";
+      if (cwd.textContent) meta.append(cwd);
+
+      const model = document.createElement("span");
+      model.className = "model";
+      model.textContent = host.model ? host.model.provider + "/" + host.model.id : "";
+      model.title = host.model ? host.model.provider + "/" + host.model.id : "";
+      if (model.textContent) meta.append(model);
+
+      const when = document.createElement("span");
+      when.textContent = host.lastResponseAt
+        ? "ответ " + relativeTime(host.lastResponseAt)
+        : "старт " + relativeTime(host.startedAt);
+      if (host.lastResponseAt || host.startedAt) meta.append(when);
+
+      if (host.participants > 1) {
+        const peers = document.createElement("span");
+        peers.textContent = host.participants + " уч.";
+        meta.append(peers);
+      }
+
+      main.append(nameRow, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      actions.append(makeAction(host, "view", "Смотреть", false));
+      if (host.access === "control") {
+        actions.append(makeAction(host, "control", "Открыть", true));
+      }
+
+      row.append(dot, main, actions);
+      return row;
+    }
+
+    function render(hosts, at) {
+      list.replaceChildren();
+      for (const host of hosts) list.append(makeRow(host));
+      empty.hidden = hosts.length > 0;
+      if (hosts.length === 0) {
+        summary.textContent = "нет активных сессий";
+      } else {
+        const waiting = hosts.filter((h) => h.relayConnected && h.inputRequired).length;
+        const busy = hosts.filter((h) => h.relayConnected && h.busy).length;
+        summary.textContent =
+          hosts.length + " " + plural(hosts.length, "сессия", "сессии", "сессий") +
+          (waiting ? " · " + waiting + (waiting === 1 ? " ждёт" : " ждут") : "") +
+          (busy ? " · " + busy + (busy === 1 ? " работает" : " работают") : "");
+      }
+    }
+
+    async function refresh() {
+      if (editing || refreshing) return;
+      refreshing = true;
+      refreshButton.disabled = true;
+      try {
+        const response = await fetch(new URL("api/hosts", location.href), {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { accept: "application/json" },
+        });
+        if (response.status === 401 || response.status === 403) {
+          if (!editing) {
+            showBanner("Нет доступа. Войдите заново.", true);
+            render([], Date.now());
+          }
+          return;
+        }
+        if (!response.ok) throw new Error("bad status");
+        const data = await response.json();
+        if (editing) return;
+        const hosts = Array.isArray(data.hosts) ? data.hosts : [];
+        render(hosts, data.updatedAt || Date.now());
+        showBanner("");
+      } catch {
+        showBanner("Не удалось загрузить список сессий.", true);
+      } finally {
+        refreshing = false;
+        refreshButton.disabled = false;
+      }
+    }
+
+    function tick() {
+      refreshTimer = setTimeout(async () => {
+        if (!document.hidden) await refresh();
+        tick();
+      }, 3000);
+    }
+
+    refreshButton.addEventListener("click", () => refresh());
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refresh();
+    });
+    tick();
+    refresh();
+  </script>
+</body>
+</html>

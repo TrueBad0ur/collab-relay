@@ -1,11 +1,79 @@
+name: collab
+
 services:
   relay:
-    build: .
+    build: ./relay
     image: collab-relay:latest
     container_name: collab-relay
     restart: unless-stopped
+    user: "1000:1000"
     ports:
       - "127.0.0.1:7466:7466"
     environment:
       PORT: "7466"
       DIST_DIR: /app/dist
+      MAX_ROOMS: "128"
+      MAX_GUESTS: "64"
+      MAX_FRAME_BYTES: "8388608"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:7466/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    stop_grace_period: 5s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  hub:
+    build: ./hub
+    image: collab-hub:latest
+    container_name: collab-hub
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:7467:7467"
+    environment:
+      PORT: "7467"
+      BIND: "0.0.0.0"
+      HOME: /tmp
+      OMP_HOME: /home/omp
+      OMP_REGISTRY_DIR: /home/omp/.omp/run/collab-hosts
+      OMP_SESSIONS_DIR: /home/omp/.omp/agent/sessions
+      ALIASES_FILE: /data/aliases.json
+      HUB_GATEWAY_TOKEN: ${HUB_GATEWAY_TOKEN:?set HUB_GATEWAY_TOKEN in .env}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:?set ALLOWED_EMAILS in .env}
+      ALLOWED_LINK_HOSTS: ${ALLOWED_LINK_HOSTS:-relay.example.com}
+      REGISTRY_TIMEOUT_MS: "1500"
+      SNAPSHOT_CACHE_MS: "750"
+    volumes:
+      - /home/omp/.omp/run:/home/omp/.omp/run:ro
+      - /home/omp/.omp/agent/sessions:/home/omp/.omp/agent/sessions:ro
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:7467/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    stop_grace_period: 5s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,71 +1,49 @@
-# collab-relay
+# collab
 
-Self-hosted relay for OMP Collab (`wss://relay.example.com`), plus the static browser
-guest client (`collab-web`) served from the same origin.
+Self-hosted OMP Collab: the WebSocket relay and the phone-friendly session hub live
+in this one repository and run as two services from one compose file.
 
-Перенесён 2026-12-11 с reverse proxy-хоста (`127.0.0.1`, `/home/omp/collab-relay`). Теперь живёт
-здесь, на `host` (`127.0.0.1`); на reverse proxy остаётся только сам reverse proxy.
+## Layout
 
-## Что это
-
-Один процесс на Bun:
-
-| Путь | Что делает |
+| Path | What |
 |---|---|
-| `GET /r/<roomId>?role=host\|guest` | WebSocket-апгрейд; host/guest одной комнаты |
-| `GET /healthz` | `ok` |
-| `GET /*` | статика из `dist/` с fallback на `index.html` (SPA) |
+| `relay/` | OMP Collab relay + static browser guest client (`relay/relay.ts`, `relay/dist/`) |
+| `hub/` | Session dashboard/API (`hub/hub.ts`, `hub/page.html`) |
+| `docker-compose.yml` | Both services, ports, hardening, healthchecks |
+| `data/aliases.json` | User-assigned session names (ignored by git) |
+| `.env` | Hub gateway token + email allowlist (ignored by git) |
 
-Маршрутизация кадров: первые 4 байта — peer id (big-endian uint32), `0` = broadcast всем
-гостям. Хост может закрыть комнату (`4009` — второй хост на ту же комнату), при отключении
-хоста гости получают `room-closed` и `4001`.
+Service details: [`relay/README.md`](relay/README.md), [`hub/README.md`](hub/README.md).
 
-`dist/` — собранный `packages/collab-web` из omp (`bun run build`), 10 файлов, ~760 KB.
-
-## Запуск
+## Run
 
 ```bash
 cd /home/omp/collab-relay
+cp .env.example .env          # HUB_GATEWAY_TOKEN, ALLOWED_EMAILS
 docker compose up -d --build
-curl -s http://127.0.0.1:7466/healthz   # ok
+curl -s http://127.0.0.1:7466/healthz  # ok
+curl -s http://127.0.0.1:7467/healthz  # ok
 ```
 
-Порт публикуется только на LAN-адрес `127.0.0.1:7466`, наружу не смотрит: TLS и
-публичный вход — через reverse proxy.
+| Service | LAN port | reverse proxy |
+|---|---|---|
+| `collab-relay` | `7466` | `relay.example.com` (id 16, ws) |
+| `collab-hub` | `7467` | `https://relay.example.com/hub/` (auth) |
 
-## Роутинг (reverse proxy, `127.0.0.1`)
+Both containers run as uid 1000, read-only rootfs, `cap_drop: ALL`,
+`no-new-privileges`, with healthchecks. The relay has room/guest/frame caps.
 
-| Поле | Значение |
-|---|---|
-| Proxy host | `relay.example.com` (id 16) |
-| Forward host | `127.0.0.1` |
-| Forward port | `7466` |
-| Websockets | включены (проверено: `101 Switching Protocols`) |
+## Links and keys
 
-reverse proxy больше ничего не держит: ни контейнера, ни исходников.
+The hub returns control/view links as **fragment URLs** of the web client:
+`https://relay.example.com/#<link>`. The room key therefore never appears in
+the HTTP request path of the relay or reverse proxy; it remains in browser history only.
+Raw `omp collab link` output is not rewritten outside the hub.
 
-## Конфиг клиента (omp)
+## Auth
 
-```yaml
-collab:
-  relayUrl: wss://relay.example.com
-  webUrl: https://relay.example.com
-  autoStart: off      # view | control — публиковать каждую сессию автоматически
-  displayName: ai
-```
-
-## Ограничения (важно при доработке)
-
-- Комнаты в памяти процесса: рестарт контейнера рвёт живые сессии. `collab.autoStart`
-  пересоздаёт комнату с backoff, ручные `/collab` — нет.
-- Нет `/s` (share-блобы): `/share` в omp по-прежнему ходит на `my.omp.sh/s`.
-- Нет лимитов, аутентификации и учёта соединений — доверенная LAN + reverse proxy.
-- Один процесс, один хост на комнату; горизонтального масштабирования нет.
-- Статика отдаётся с `index.html`-fallback, поэтому неизвестные пути отвечают 200, а не 404.
-
-## План
-
-- [ ] `/s` для self-hosted `/share` (blob upload + viewer).
-- [ ] Персистентность комнат/метрик, счётчики соединений.
-- [ ] Сессионный оркестратор: `omp collab list --json` + `omp collab link` → телефонный
-      дашборд со списком всех сессий (см. `~/repos/README.md`).
+`/hub/` is behind reverse proxy `auth_request` -> the shared `auth-gateway` (Google
+allowlist). reverse proxy injects `X-Auth-Request-Email` and `X-Collab-Hub-Token`; the hub
+checks both. Direct access to `:7467` without the gateway token gets `403`.
+The relay itself is the public transport for room links; rooms are capability
+based and payloads are end-to-end encrypted.
