@@ -3,3 +3,4 @@
 !.env.example
 *.log
 data/
+__pycache__/

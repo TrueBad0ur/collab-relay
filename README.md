@@ -9,11 +9,33 @@ in this one repository and run as two services from one compose file.
 |---|---|
 | `relay/` | OMP Collab relay + static browser guest client (`relay/relay.ts`, `relay/dist/`) |
 | `hub/` | Session dashboard/API (`hub/hub.ts`, `hub/page.html`) |
+| `launcher/` | Host-side `omp` starter over a Unix socket (tmux; cron boot) |
 | `docker-compose.yml` | Both services, ports, hardening, healthchecks |
 | `data/aliases.json` | User-assigned session names (ignored by git) |
 | `.env` | Hub gateway token + email allowlist (ignored by git) |
 
-Service details: [`relay/README.md`](relay/README.md), [`hub/README.md`](hub/README.md).
+Service details: [`relay/README.md`](relay/README.md), [`hub/README.md`](hub/README.md),
+[`launcher/README.md`](launcher/README.md).
+
+## Projects
+
+The hub's **Проекты** tab lists historical omp sessions (from
+`~/.omp/agent/sessions`) and existing folders under `~/repos`. **Продолжить**
+starts `omp --resume=<sessionId>`; **Новая сессия** starts
+`omp --session-id=<uuid>`; creating a new folder is limited to `~/repos`.
+The hub asks the host launcher over
+`/home/omp/.omp/run/collab-launcher.sock`; omp runs in tmux, so it survives the
+hub page and can be attached with `tmux attach -t collab-<prefix>`.
+
+**Стоп** in the hub closes the OMP process with SIGTERM (no file deletion and no
+SIGKILL); the session history is preserved, so after stopping you can run
+`omp --continue` (or `omp --resume=<id>`) in the project folder on the computer.
+While an OMP session is still alive it holds the session lock; use **Стоп**
+first or `tmux attach` to the hub-started session.
+
+Boot persistence is via the user's crontab (`@reboot` + per-minute keepalive,
+see `launcher/crontab.example`); lingering for the systemd user manager is not
+permitted without root.
 
 ## Run
 

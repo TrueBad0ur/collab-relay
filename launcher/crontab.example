@@ -1,0 +1,2 @@
+@reboot /home/omp/collab-relay/launcher/run-launcher.sh >> /home/omp/.cache/collab-launcher.log 2>&1
+* * * * * /home/omp/collab-relay/launcher/run-launcher.sh >> /home/omp/.cache/collab-launcher.log 2>&1

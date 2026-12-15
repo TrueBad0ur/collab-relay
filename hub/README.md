@@ -35,6 +35,9 @@ URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
 |---|---|
 | `GET /` | HTML-список |
 | `GET /api/hosts` | JSON со статусами, без ссылок |
+| `GET /api/catalog` | Проекты + исторические сессии + активные instance |
+| `POST /api/start` | `{cwd}`, `{cwd,resume}` или `{create}` → запуск omp, ждёт хост, отдаёт fragment URL |
+| `POST /api/stop` | `{instanceId}` → SIGTERM OMP-процессу по pid из реестра; сессия не удаляется |
 | `GET /open/<instanceId>/control\|view` | 302 на свежую ссылку (web-client fragment URL) |
 | `POST /api/link` | JSON `{instanceId, access}` → `{url}` (fragment URL, key не в path) |
 | `POST /api/alias` | JSON `{instanceId, sessionId?, alias}` → переименовать/сбросить имя |
@@ -49,6 +52,30 @@ URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
 (fallback `instanceId`), поэтому имя переживает перезапуск hub и resume той же
 omp-сессии. Пустое имя возвращает автоназвание из omp. Это только отображение в
 hub: `sessionName` в самом omp не меняется.
+
+## Запуск сессий
+
+`GET /api/catalog` собирает исторические сессии из первого `title`/`session`
+JSONL-заголовка (`cwd`, время) и каталоги `~/repos`; активные хосты добавляются
+по `sessionId`. UI-вкладка «Проекты» показывает проекты, «Продолжить» запускает
+`omp --resume=<sessionId>`, «Новая сессия» — `omp --session-id=<uuid>`. Новую
+папку можно создать только в `~/repos`.
+
+Сам `omp` стартует не в контейнере, а host-сервисом `launcher/` (uid 1000) по
+Unix-сокету `~/.omp/run/collab-launcher.sock`; контейнер видит его через
+read-only mount `~/.omp/run`. Launcher запускает `omp` в tmux-сессии
+`collab-<id-prefix>` и проверяет, что процесс не умер на старте. `POST /api/start`
+ждёт появления хоста (по `sessionId`) до 25 секунд, затем генерирует свежую
+fragment-ссылку; UI сразу переходит в неё.
+
+Кнопка **«Стоп»** (в активных и в активных строках «Проектов») вызывает
+`POST /api/stop`: launcher проверяет pid из registry (`omp`-процесс, uid 1000) и
+шлёт только SIGTERM, без SIGKILL и без удаления файлов. Сессия остаётся в
+истории; после остановки в папке можно выполнить `omp --continue` (или
+`omp --resume=<id>`) и продолжить её. Пока OMP-сессия жива, она держит
+session-lock (`session is currently in use`); поэтому перед запуском второго
+OMP в консоли её нужно закрыть кнопкой «Стоп» (или подключиться к tmux
+`tmux attach -t collab-<prefix>` для hub-запущенной).
 
 ## Авторизация
 
@@ -83,8 +110,11 @@ curl -s http://127.0.0.1:7467/healthz   # ok
 | `ALLOWED_EMAILS` | обязательный список email через запятую |
 | `ALLOWED_LINK_HOSTS` | hostname, который разрешено вернуть в ссылке (`relay.example.com`) |
 | `OMP_REGISTRY_DIR` | каталог реестра (по умолчанию `~/.omp/run/collab-hosts`) |
-| `OMP_SESSIONS_DIR` | каталог JSONL сессий (для `lastResponseAt`) |
+| `OMP_SESSIONS_DIR` | каталог JSONL сессий (для `lastResponseAt` и каталога) |
 | `ALIASES_FILE` | JSON с именами (по умолчанию `/data/aliases.json`) |
+| `REPOS_DIR` | каталог новых проектов (по умолчанию `/home/omp/repos`) |
+| `LAUNCHER_SOCKET` | Unix-сокет host-launcher |
+| `START_WAIT_MS` | ожидание появления collab-хоста после старта (25000 ms) |
 | `REGISTRY_TIMEOUT_MS` | таймаут одного сокета (1500 ms) |
 | `SNAPSHOT_CACHE_MS` | кэш списка (750 ms) |
 
@@ -99,3 +129,8 @@ curl -s http://127.0.0.1:7467/healthz   # ok
 - Протокол реестра внутренний (`v=1`); при обновлении omp проверить совместимость.
 - Последний ответ читается из локального JSONL; для сессий без файла показывается
   время старта. Имя в hub не записывается в omp.
+- Запуск сессий требует host-лаунчер и tmux; после перезагрузки его поднимает
+  cron (`launcher/crontab.example`). Кнопка «Стоп» закрывает OMP-процесс
+  (SIGTERM), не удаляя историю; `omp --continue`/`--resume` после этого работают.
+- Новые папки разрешены только в `~/repos`; новые сессии в других местах — только
+  там, где уже есть история.

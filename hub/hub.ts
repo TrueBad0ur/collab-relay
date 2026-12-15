@@ -1,5 +1,5 @@
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { connect } from "node:net";
 import { timingSafeEqual } from "node:crypto";
 import { isRecord } from "./guards";
@@ -11,6 +11,9 @@ const REG_DIR = process.env.OMP_REGISTRY_DIR ?? join(HOME, ".omp", "run", "colla
 const OMP_HOME = process.env.OMP_HOME ?? "/home/omp";
 const SESSIONS_DIR = process.env.OMP_SESSIONS_DIR ?? join(OMP_HOME, ".omp", "agent", "sessions");
 const ALIASES_FILE = process.env.ALIASES_FILE ?? "/data/aliases.json";
+const REPOS_DIR = process.env.REPOS_DIR ?? join(OMP_HOME, "repos");
+const LAUNCHER_SOCKET = process.env.LAUNCHER_SOCKET ?? join(OMP_HOME, ".omp", "run", "collab-launcher.sock");
+const START_WAIT_MS = Number(process.env.START_WAIT_MS ?? 25000);
 const GATEWAY_TOKEN = (process.env.HUB_GATEWAY_TOKEN ?? "").trim();
 const DEV_BYPASS_AUTH = process.env.DEV_BYPASS_AUTH === "1";
 const ALLOWED_EMAILS = (process.env.ALLOWED_EMAILS ?? "")
@@ -27,6 +30,9 @@ const CACHE_MS = Number(process.env.SNAPSHOT_CACHE_MS ?? 750);
 
 const INSTANCE_RE = /^[a-z0-9-]{8,64}$/;
 const TOKEN_RE = /^[0-9a-f]{32,128}$/i;
+const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SESSION_FILE_RE = /_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
+const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 interface Meta {
   version: 1;
@@ -445,6 +451,164 @@ async function getSnapshots(force = false): Promise<Snapshot[]> {
   return inflight;
 }
 
+interface CatalogSession {
+  sessionId: string;
+  title: string;
+  alias: string | null;
+  startedAt: number;
+  lastResponseAt: number;
+  activeInstanceId: string | null;
+  activeAccess: Access | null;
+}
+
+interface CatalogProject {
+  cwd: string;
+  name: string;
+  exists: boolean;
+  sessions: CatalogSession[];
+}
+
+function readSessionHeader(file: string): { title: string | null; cwd: string | null; startedAt: number } {
+  const fd = openSync(file, "r");
+  const buffer = Buffer.alloc(64 * 1024);
+  let bytes = 0;
+  try {
+    bytes = readSync(fd, buffer, 0, buffer.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const lines = buffer.subarray(0, bytes).toString("utf8").split("\n");
+  let title: string | null = null;
+  let cwd: string | null = null;
+  let startedAt = 0;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!isRecord(entry)) continue;
+    if (entry.type === "title" && typeof entry.title === "string" && title === null) {
+      title = entry.title.slice(0, 1024);
+    }
+    if (entry.type === "session") {
+      if (typeof entry.cwd === "string") cwd = entry.cwd;
+      if (typeof entry.timestamp === "string") {
+        const parsed = Date.parse(entry.timestamp);
+        if (Number.isFinite(parsed)) startedAt = parsed;
+      }
+      break;
+    }
+  }
+  return { title, cwd, startedAt };
+}
+
+async function listCatalog(): Promise<{ updatedAt: number; reposDir: string; projects: CatalogProject[] }> {
+  const activeHosts = await getSnapshots();
+  const activeBySession = new Map<string, Snapshot>();
+  for (const host of activeHosts) {
+    if (host.sessionId) activeBySession.set(host.sessionId, host);
+  }
+  const projectMap = new Map<string, { cwd: string; sessions: Map<string, CatalogSession> }>();
+  const ensureProject = (cwd: string) => {
+    let project = projectMap.get(cwd);
+    if (!project) {
+      project = { cwd, sessions: new Map() };
+      projectMap.set(cwd, project);
+    }
+    return project;
+  };
+
+  let dirs: string[] = [];
+  try {
+    dirs = readdirSync(SESSIONS_DIR);
+  } catch {
+    // No session history yet.
+  }
+  for (const dir of dirs) {
+    const full = join(SESSIONS_DIR, dir);
+    let files: string[];
+    try {
+      files = readdirSync(full);
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const match = SESSION_FILE_RE.exec(file);
+      if (!match) continue;
+      const sessionId = match[1]!;
+      const header = readSessionHeader(join(full, file));
+      if (!header.cwd) continue;
+      const host = activeBySession.get(sessionId);
+      const lastResponseAt = Math.max(readLastResponse(sessionId, header.cwd) ?? 0, host?.lastResponseAt ?? 0);
+      const project = ensureProject(header.cwd);
+      project.sessions.set(sessionId, {
+        sessionId,
+        title: host?.sessionName || header.title || sessionId,
+        alias: aliases[sessionId] ?? null,
+        startedAt: header.startedAt || host?.startedAt || 0,
+        lastResponseAt,
+        activeInstanceId: host?.instanceId ?? null,
+        activeAccess: host?.access ?? null,
+      });
+    }
+  }
+
+  try {
+    for (const entry of readdirSync(REPOS_DIR)) {
+      const full = join(REPOS_DIR, entry);
+      try {
+        if (statSync(full).isDirectory()) ensureProject(full);
+      } catch {
+        // Ignore broken entries.
+      }
+    }
+  } catch {
+    // Repos mount is unavailable.
+  }
+
+  for (const host of activeHosts) {
+    if (!host.cwd || !host.sessionId) continue;
+    const project = ensureProject(host.cwd);
+    const existing = project.sessions.get(host.sessionId);
+    if (existing) {
+      existing.title = host.sessionName || existing.title;
+      existing.lastResponseAt = Math.max(existing.lastResponseAt, host.lastResponseAt);
+      existing.activeInstanceId = host.instanceId;
+      existing.activeAccess = host.access;
+      existing.alias = aliases[host.sessionId] ?? aliases[host.instanceId] ?? null;
+    } else {
+      project.sessions.set(host.sessionId, {
+        sessionId: host.sessionId,
+        title: host.sessionName || "новая сессия",
+        alias: aliases[host.sessionId] ?? aliases[host.instanceId] ?? null,
+        startedAt: host.startedAt,
+        lastResponseAt: host.lastResponseAt,
+        activeInstanceId: host.instanceId,
+        activeAccess: host.access,
+      });
+    }
+  }
+
+  const projects: CatalogProject[] = [...projectMap.values()].map((project) => ({
+    cwd: project.cwd,
+    name: basename(project.cwd) || project.cwd,
+    exists: true,
+    sessions: [...project.sessions.values()].sort(
+      (a, b) => (b.lastResponseAt || b.startedAt) - (a.lastResponseAt || a.startedAt),
+    ),
+  }));
+  projects.sort((a, b) => {
+    const al = Math.max(0, ...a.sessions.map((s) => s.lastResponseAt || s.startedAt));
+    const bl = Math.max(0, ...b.sessions.map((s) => s.lastResponseAt || s.startedAt));
+    return bl - al || a.cwd.localeCompare(b.cwd);
+  });
+  return { updatedAt: Date.now(), reposDir: REPOS_DIR, projects };
+}
+
 function shareLink(raw: string): string {
   const url = new URL(raw);
   if (url.hash || !url.pathname.startsWith("/r/")) return raw;
@@ -471,6 +635,47 @@ function validateLink(raw: unknown): string {
     throw new HubError(502, "invalid_link");
   }
   return url.toString();
+}
+
+function launcherQuery(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { promise, resolve, reject } = Promise.withResolvers<Record<string, unknown>>();
+  let done = false;
+  let buffer = "";
+  const socket = connect({ path: LAUNCHER_SOCKET });
+  const finish = (err: Error | null, value?: Record<string, unknown>) => {
+    if (done) return;
+    done = true;
+    socket.destroy();
+    if (err) reject(err);
+    else resolve(value ?? {});
+  };
+  socket.setTimeout(25000, () => finish(new Error("launcher timeout")));
+  socket.setEncoding("utf8");
+  socket.on("connect", () => {
+    socket.write(JSON.stringify(request) + "\n");
+  });
+  socket.on("data", (chunk: string) => {
+    buffer += chunk;
+    const newline = buffer.indexOf("\n");
+    if (newline < 0) {
+      if (buffer.length > 64 * 1024) finish(new Error("launcher response too large"));
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(buffer.slice(0, newline));
+      if (!isRecord(parsed)) throw new Error("bad launcher response");
+      finish(null, parsed);
+    } catch (err) {
+      finish(err instanceof Error ? err : new Error("bad launcher response"));
+    }
+  });
+  socket.on("error", (err) => finish(err));
+  socket.on("close", () => finish(new Error("launcher socket closed")));
+  return promise;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function generateLink(
@@ -653,6 +858,159 @@ const server = Bun.serve({
           throw new HubError(500, "alias_write_failed");
         }
         return json({ ok: true, instanceId, alias: alias || null });
+      } catch (err) {
+        const hubError = err instanceof HubError ? err : new HubError(500, "internal");
+        return error(hubError.code, hubError.status);
+      }
+    }
+    if (req.method === "GET" && path === "/api/catalog") {
+      return json(await listCatalog());
+    }
+    if (req.method === "POST" && path === "/api/start") {
+      try {
+        if (!originAllowed(req)) throw new HubError(403, "forbidden");
+        const contentType = req.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          throw new HubError(415, "unsupported_media_type");
+        }
+        const fetchSite = req.headers.get("sec-fetch-site");
+        if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+          throw new HubError(403, "forbidden");
+        }
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HubError(400, "bad_request");
+        const create = body.create;
+        const cwdValue = body.cwd;
+        const resume = body.resume;
+        let request: Record<string, unknown>;
+        if (create !== undefined) {
+          if (typeof create !== "string" || !SLUG_RE.test(create)) throw new HubError(400, "bad_request");
+          if (cwdValue !== undefined || resume !== undefined) throw new HubError(400, "bad_request");
+          request = { op: "start", create };
+        } else {
+          if (
+            typeof cwdValue !== "string" ||
+            !cwdValue.startsWith("/") ||
+            cwdValue.length > 4096 ||
+            /[\u0000\r\n]/.test(cwdValue)
+          ) {
+            throw new HubError(400, "bad_request");
+          }
+          if (resume !== undefined) {
+            if (typeof resume !== "string" || !SESSION_UUID_RE.test(resume)) {
+              throw new HubError(400, "bad_request");
+            }
+            request = { op: "start", cwd: cwdValue, resume };
+          } else {
+            request = { op: "start", cwd: cwdValue };
+          }
+        }
+
+        let reply: Record<string, unknown>;
+        try {
+          reply = await launcherQuery(request);
+        } catch {
+          return json(
+            { error: "launcher_unavailable", message: "launcher недоступен; проверь cron/service" },
+            503,
+          );
+        }
+        if (reply.ok !== true) {
+          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "OMP не запустился";
+          return json({ error: "start_failed", message: detail }, 502);
+        }
+        const sessionId = reply.sessionId;
+        const cwd = reply.cwd;
+        if (
+          typeof sessionId !== "string" ||
+          !SESSION_UUID_RE.test(sessionId) ||
+          typeof cwd !== "string" ||
+          !cwd.startsWith("/")
+        ) {
+          return json({ error: "start_failed", message: "launcher вернул некорректный ответ" }, 502);
+        }
+
+        const deadline = Date.now() + START_WAIT_MS;
+        let host: Snapshot | undefined;
+        while (Date.now() < deadline) {
+          const hosts = await getSnapshots(true);
+          host = hosts.find((item) => item.sessionId === sessionId);
+          if (host && host.relayConnected) break;
+          await delay(600);
+        }
+        if (!host || !host.relayConnected) {
+          return json({
+            ok: true,
+            pending: true,
+            sessionId,
+            cwd,
+            tmux: typeof reply.tmux === "string" ? reply.tmux : null,
+            message: "OMP запущен, но collab-хост ещё не появился. Проверь tmux.",
+          });
+        }
+        const link = await generateLink(host.instanceId, host.access);
+        return json({
+          ok: true,
+          url: link.url,
+          instanceId: host.instanceId,
+          access: host.access,
+          sessionId,
+          cwd,
+          tmux: typeof reply.tmux === "string" ? reply.tmux : null,
+          resumed: reply.resumed === true,
+        });
+      } catch (err) {
+        const hubError = err instanceof HubError ? err : new HubError(500, "internal");
+        return error(hubError.code, hubError.status);
+      }
+    }
+    if (req.method === "POST" && path === "/api/stop") {
+      try {
+        if (!originAllowed(req)) throw new HubError(403, "forbidden");
+        const contentType = req.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          throw new HubError(415, "unsupported_media_type");
+        }
+        const fetchSite = req.headers.get("sec-fetch-site");
+        if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+          throw new HubError(403, "forbidden");
+        }
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HubError(400, "bad_request");
+        const instanceId = body.instanceId;
+        if (typeof instanceId !== "string" || !INSTANCE_RE.test(instanceId)) {
+          throw new HubError(400, "bad_request");
+        }
+        if (!readMetas().some((meta) => meta.instanceId === instanceId)) {
+          throw new HubError(404, "not_found");
+        }
+        let reply: Record<string, unknown>;
+        try {
+          reply = await launcherQuery({ op: "stop", instanceId });
+        } catch {
+          return json(
+            { error: "launcher_unavailable", message: "launcher недоступен; проверь cron/service" },
+            503,
+          );
+        }
+        if (reply.ok !== true) {
+          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "OMP не завершился";
+          return json({ error: "stop_failed", message: detail }, 502);
+        }
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline) {
+          const hosts = await getSnapshots(true);
+          if (!hosts.some((host) => host.instanceId === instanceId)) {
+            return json({ ok: true, stopped: true, instanceId });
+          }
+          await delay(250);
+        }
+        return json({
+          ok: true,
+          pending: true,
+          instanceId,
+          message: "OMP закрывается, но хост ещё виден в реестре.",
+        });
       } catch (err) {
         const hubError = err instanceof HubError ? err : new HubError(500, "internal");
         return error(hubError.code, hubError.status);
