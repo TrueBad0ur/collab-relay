@@ -23,6 +23,19 @@ The hub's **Проекты** tab lists historical omp sessions (from
 `~/.omp/agent/sessions`) and existing folders under `~/repos`. **Продолжить**
 starts `omp --resume=<sessionId>`; **Новая сессия** starts
 `omp --session-id=<uuid>`; creating a new folder is limited to `~/repos`.
+The Projects tab is master-detail: a left list of projects (a horizontal
+strip on phones), click a project to see its sessions on the right. The
+"Временная сессия (/tmp)" button creates a new session with working directory
+`/tmp` in one click; its history stays under the `/tmp` project and can be
+continued. Inactive sessions have a two-step "Удалить" button which removes
+the session JSONL, its artifact directory, locks, `history.db` rows and hub
+alias; active sessions must be stopped first.
+
+Inside a guest session, a small `$…` chip in the header (fixed under the header
+on phones) shows live session spend, matching the `$` total in the OMP TUI. It
+comes from `GET /hub/api/cost?room=<roomId>` (hub SSO required) and the session
+JSONL `usage.cost.total` of assistant messages plus `model_usage`.
+
 Starting or continuing a session opens it in a new tab/window; the hub page
 stays open. The launcher is asked over
 `/home/omp/.omp/run/collab-launcher.sock`; omp runs in tmux, so it survives the

@@ -20,7 +20,15 @@ guest client (`collab-web`) served from the same origin.
 гостям. Хост может закрыть комнату (`4009` — второй хост на ту же комнату), при отключении
 хоста гости получают `room-closed` и `4001`.
 
-`dist/` — собранный `packages/collab-web` из omp (`bun run build`), 10 файлов, ~760 KB.
+`dist/` — собранный `packages/collab-web` из omp (`bun run build`), 10 файлов, ~760 KB,
+плюс локальный `dist/hub-cost.js` (подключён в `index.html`).
+
+Скрипт `hub-cost.js` добавляет в шапку web-клиента чип `$…` с тратой сессии:
+он берёт room id из fragment/path, запрашивает `GET /hub/api/cost?room=<roomId>`
+(тот же origin, куки hub SSO) и раз в 5 секунд обновляет значение. На телефоне
+чип закреплён под шапкой, на десктопе - в `.sh-header-right`. Если вкладка
+открыта без логина в hub, запрос получает 403 и чип не показывается. Ключ
+комнаты никуда не отправляется.
 
 ## Запуск
 

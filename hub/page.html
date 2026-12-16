@@ -290,26 +290,65 @@
     .new-repo-row input { flex: 1 1 160px; }
     .new-repo-row input:focus, .projects-tools input:focus { border-color: var(--accent); }
     .new-repo .hint { margin-top: 6px; color: var(--muted); font-size: 11px; }
-    .projects-tools { margin: 12px 0; }
+    .project-top { margin-bottom: 12px; }
+    .project-top .act { width: 100%; height: 40px; }
+    .projects-layout {
+      display: grid;
+      grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+    .projects-sidebar { min-width: 0; }
+    .projects-tools { margin: 0 0 8px; }
     .projects-tools input { width: 100%; }
-    .project {
-      margin-bottom: 10px;
+    .project-list { display: flex; flex-direction: column; gap: 4px; }
+    .project-item {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+      padding: 9px 10px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--row);
+      color: var(--fg);
+      text-align: left;
+      box-shadow: none;
+      cursor: pointer;
+      font: inherit;
+    }
+    .project-item:hover { border-color: var(--accent); }
+    .project-item.selected {
+      border-color: var(--accent);
+      background: var(--btn);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .project-item .pname { font: 12px/1.35 var(--mono); overflow-wrap: anywhere; }
+    .project-item .pmeta { color: var(--muted); font: 11px var(--mono); }
+    .project-item .pmeta.has-active { color: var(--ok); }
+    .project-detail {
+      min-width: 0;
       border: 1px solid var(--line);
       border-radius: 12px;
       background: var(--row);
       overflow: hidden;
     }
-    .project-head {
+    .detail-head {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 12px;
+      padding: 12px;
       border-bottom: 1px solid var(--line);
     }
-    .project-head-info { min-width: 0; }
-    .project-path { font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
-    .project-meta { margin-top: 3px; color: var(--muted); font: 11px var(--mono); }
+    .detail-info { min-width: 0; }
+    .detail-path { font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+    .detail-meta { margin-top: 3px; color: var(--muted); font: 11px var(--mono); }
+    .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .project-detail > .empty { padding: 18px 12px; }
     .psession {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -333,7 +372,11 @@
       .tabs { width: 100%; }
       .tab { flex: 1; }
       .new-repo-row .act { flex: 1; }
-      .project-head { align-items: flex-start; }
+      .projects-layout { grid-template-columns: 1fr; }
+      .project-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+      .project-item { flex: 0 0 auto; width: auto; min-width: 150px; }
+      .detail-head { flex-direction: column; }
+      .detail-actions { justify-content: flex-start; }
       .psession { grid-template-columns: 1fr; }
       .psession .act, .psession .actions { justify-self: start; }
     }
@@ -375,6 +418,9 @@
     </div>
 
     <section id="projectsView" hidden>
+      <div class="project-top">
+        <button id="tempSessionBtn" class="act primary start" type="button">Временная сессия (/tmp)</button>
+      </div>
       <div class="new-repo">
         <div class="new-repo-label">Новая папка в <code>~/repos</code></div>
         <form id="newFolderForm" class="new-repo-row">
@@ -384,11 +430,16 @@
         </form>
         <div class="hint">Только внутри ~/repos: буквы, цифры, точка, дефис, подчёркивание.</div>
       </div>
-      <div class="projects-tools">
-        <input id="projectFilter" type="search" placeholder="Фильтр по папке или сессии…" autocomplete="off" aria-label="Фильтр проектов">
-      </div>
-      <div id="projectsList" class="projects" aria-live="polite">
-        <div class="empty">Загрузка проектов…</div>
+      <div class="projects-layout">
+        <aside class="projects-sidebar">
+          <div class="projects-tools">
+            <input id="projectFilter" type="search" placeholder="Фильтр проектов…" autocomplete="off" aria-label="Фильтр проектов">
+          </div>
+          <div id="projectsList" class="project-list" aria-live="polite">
+            <div class="empty">Загрузка проектов…</div>
+          </div>
+        </aside>
+        <section id="projectDetail" class="project-detail" aria-live="polite"></section>
       </div>
     </section>
   </main>
@@ -402,6 +453,8 @@
     const activeView = document.getElementById("activeView");
     const projectsView = document.getElementById("projectsView");
     const projectsList = document.getElementById("projectsList");
+    const projectDetail = document.getElementById("projectDetail");
+    const tempSessionBtn = document.getElementById("tempSessionBtn");
     const activeCount = document.getElementById("activeCount");
     const projectFilter = document.getElementById("projectFilter");
     const newFolderForm = document.getElementById("newFolderForm");
@@ -415,6 +468,7 @@
     let catalogLoading = false;
     let currentView = "active";
     let catalog = null;
+    let selectedProjectCwd = null;
     let linkBanner = false;
 
     const inputLabels = {
@@ -666,6 +720,25 @@
       return session.alias || session.title || session.sessionId;
     }
 
+    function projectActiveCount(project) {
+      return project.sessions.filter((session) => Boolean(session.activeInstanceId)).length;
+    }
+
+    function projectCountText(project) {
+      const n = project.sessions.length;
+      const active = projectActiveCount(project);
+      return (
+        n + " " + plural(n, "сессия", "сессии", "сессий") +
+        (active ? " · " + active + " актив." : "")
+      );
+    }
+
+    function selectProject(cwd) {
+      if (starting) return;
+      selectedProjectCwd = cwd;
+      renderProjects();
+    }
+
     function renderProjects() {
       if (!catalog) return;
       const query = projectFilter.value.trim().toLowerCase();
@@ -677,105 +750,153 @@
           sessionTitle(session).toLowerCase().includes(query) || session.sessionId.includes(query)
         );
       });
+
+      if (!projects.some((project) => project.cwd === selectedProjectCwd)) {
+        selectedProjectCwd = projects.length ? projects[0].cwd : null;
+      }
+
       projectsList.replaceChildren();
       if (projects.length === 0) {
         const emptyBox = document.createElement("div");
         emptyBox.className = "empty";
         emptyBox.textContent = query ? "Ничего не найдено." : "Проектов нет.";
         projectsList.append(emptyBox);
+        renderProjectDetail(null);
         return;
       }
 
       for (const project of projects) {
-        const card = document.createElement("article");
-        card.className = "project";
-        const head = document.createElement("div");
-        head.className = "project-head";
-        const info = document.createElement("div");
-        info.className = "project-head-info";
-        const path = document.createElement("div");
-        path.className = "project-path";
-        path.textContent = formatPath(project.cwd);
-        path.title = project.cwd;
-        const count = document.createElement("div");
-        count.className = "project-meta";
-        count.textContent = project.sessions.length + " " + plural(project.sessions.length, "сессия", "сессии", "сессий");
-        info.append(path, count);
-        const newButton = document.createElement("button");
-        newButton.type = "button";
-        newButton.className = "act start";
-        newButton.textContent = "Новая сессия";
-        newButton.disabled = starting;
-        newButton.addEventListener("click", () =>
-          startSession({ cwd: project.cwd }, formatPath(project.cwd))
-        );
-        head.append(info, newButton);
-
-        const sessions = document.createElement("div");
-        for (const session of project.sessions) {
-          const row = document.createElement("div");
-          row.className = "psession";
-          const text = document.createElement("div");
-          const title = document.createElement("div");
-          title.className = "psession-title";
-          title.textContent = sessionTitle(session);
-          const meta = document.createElement("div");
-          meta.className = "psession-meta";
-          const parts = [];
-          if (session.activeInstanceId) parts.push("активна");
-          if (session.lastResponseAt) parts.push("ответ " + relativeTime(session.lastResponseAt));
-          else if (session.startedAt) parts.push("старт " + relativeTime(session.startedAt));
-          meta.textContent = parts.join(" · ");
-          text.append(title, meta);
-
-          let action;
-          if (session.activeInstanceId) {
-            const access = session.activeAccess === "view" ? "view" : "control";
-            action = document.createElement("div");
-            action.className = "actions";
-            const open = document.createElement("a");
-            open.className = "act" + (access === "control" ? " primary" : "");
-            open.href = new URL(
-              "open/" + encodeURIComponent(session.activeInstanceId) + "/" + access,
-              location.href
-            ).toString();
-            open.target = "_blank";
-            open.rel = "noopener noreferrer";
-            open.referrerPolicy = "no-referrer";
-            open.textContent = access === "view" ? "Смотреть" : "Открыть";
-            const stop = document.createElement("button");
-            stop.type = "button";
-            stop.className = "act danger stop";
-            stop.textContent = "Стоп";
-            stop.title = "Закрыть OMP-сессию; сессия сохранится";
-            stop.setAttribute("aria-label", "Закрыть OMP-сессию");
-            stop.disabled = starting;
-            stop.addEventListener("click", () =>
-              requestStop(stop, session.activeInstanceId, sessionTitle(session))
-            );
-            action.append(open, stop);
-          } else {
-            action = document.createElement("button");
-            action.type = "button";
-            action.className = "act start";
-            action.textContent = "Продолжить";
-            action.disabled = starting;
-            action.addEventListener("click", () =>
-              startSession({ cwd: project.cwd, resume: session.sessionId }, sessionTitle(session))
-            );
-          }
-          row.append(text, action);
-          sessions.append(row);
-        }
-        if (project.sessions.length === 0) {
-          const noSessions = document.createElement("div");
-          noSessions.className = "project-empty";
-          noSessions.textContent = "Истории сессий пока нет — можно начать новую.";
-          sessions.append(noSessions);
-        }
-        card.append(head, sessions);
-        projectsList.append(card);
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "project-item" + (project.cwd === selectedProjectCwd ? " selected" : "");
+        if (project.cwd === selectedProjectCwd) item.setAttribute("aria-current", "true");
+        const name = document.createElement("span");
+        name.className = "pname";
+        name.textContent = formatPath(project.cwd);
+        name.title = project.cwd;
+        const meta = document.createElement("span");
+        meta.className = "pmeta" + (projectActiveCount(project) ? " has-active" : "");
+        meta.textContent = projectCountText(project);
+        item.append(name, meta);
+        item.addEventListener("click", () => selectProject(project.cwd));
+        projectsList.append(item);
       }
+      renderProjectDetail(projects.find((project) => project.cwd === selectedProjectCwd) || null);
+    }
+
+    function renderProjectDetail(project) {
+      projectDetail.replaceChildren();
+      if (!project) {
+        const placeholder = document.createElement("div");
+        placeholder.className = "empty";
+        placeholder.textContent = "Выбери проект слева.";
+        projectDetail.append(placeholder);
+        return;
+      }
+
+      const head = document.createElement("div");
+      head.className = "detail-head";
+      const info = document.createElement("div");
+      info.className = "detail-info";
+      const path = document.createElement("div");
+      path.className = "detail-path";
+      path.textContent = formatPath(project.cwd);
+      path.title = project.cwd;
+      const meta = document.createElement("div");
+      meta.className = "detail-meta";
+      meta.textContent = projectCountText(project);
+      info.append(path, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "detail-actions";
+      const newButton = document.createElement("button");
+      newButton.type = "button";
+      newButton.className = "act start";
+      newButton.textContent = "Новая сессия";
+      newButton.disabled = starting;
+      const isTemp = project.cwd === "/tmp";
+      newButton.addEventListener("click", () =>
+        startSession(
+          isTemp ? { temp: true } : { cwd: project.cwd },
+          isTemp ? "Временная сессия /tmp" : formatPath(project.cwd)
+        )
+      );
+      actions.append(newButton);
+      head.append(info, actions);
+
+      const sessions = document.createElement("div");
+      sessions.className = "project-sessions";
+      for (const session of project.sessions) {
+        const row = document.createElement("div");
+        row.className = "psession";
+        const text = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "psession-title";
+        title.textContent = sessionTitle(session);
+        const sMeta = document.createElement("div");
+        sMeta.className = "psession-meta";
+        const parts = [];
+        if (session.activeInstanceId) parts.push("активна");
+        if (session.lastResponseAt) parts.push("ответ " + relativeTime(session.lastResponseAt));
+        else if (session.startedAt) parts.push("старт " + relativeTime(session.startedAt));
+        sMeta.textContent = parts.join(" · ");
+        text.append(title, sMeta);
+
+        const rowActions = document.createElement("div");
+        rowActions.className = "actions";
+        if (session.activeInstanceId) {
+          const access = session.activeAccess === "view" ? "view" : "control";
+          const open = document.createElement("a");
+          open.className = "act" + (access === "control" ? " primary" : "");
+          open.href = new URL(
+            "open/" + encodeURIComponent(session.activeInstanceId) + "/" + access,
+            location.href
+          ).toString();
+          open.target = "_blank";
+          open.rel = "noopener noreferrer";
+          open.referrerPolicy = "no-referrer";
+          open.textContent = access === "view" ? "Смотреть" : "Открыть";
+          const stop = document.createElement("button");
+          stop.type = "button";
+          stop.className = "act danger stop";
+          stop.textContent = "Стоп";
+          stop.title = "Закрыть OMP-сессию; сессия сохранится";
+          stop.setAttribute("aria-label", "Закрыть OMP-сессию");
+          stop.disabled = starting;
+          stop.addEventListener("click", () =>
+            requestStop(stop, session.activeInstanceId, sessionTitle(session))
+          );
+          rowActions.append(open, stop);
+        } else {
+          const resume = document.createElement("button");
+          resume.type = "button";
+          resume.className = "act start";
+          resume.textContent = "Продолжить";
+          resume.disabled = starting;
+          resume.addEventListener("click", () =>
+            startSession({ cwd: project.cwd, resume: session.sessionId }, sessionTitle(session))
+          );
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "act danger delete";
+          del.textContent = "Удалить";
+          del.title = "Удалить сессию и её историю без возможности восстановления";
+          del.disabled = starting;
+          del.addEventListener("click", () =>
+            requestDelete(del, session.sessionId, project.cwd, sessionTitle(session))
+          );
+          rowActions.append(resume, del);
+        }
+        row.append(text, rowActions);
+        sessions.append(row);
+      }
+      if (project.sessions.length === 0) {
+        const noSessions = document.createElement("div");
+        noSessions.className = "project-empty";
+        noSessions.textContent = "Истории сессий пока нет — можно начать новую.";
+        sessions.append(noSessions);
+      }
+      projectDetail.append(head, sessions);
     }
 
     async function loadCatalog() {
@@ -787,6 +908,11 @@
       loading.className = "empty";
       loading.textContent = "Загрузка проектов…";
       projectsList.append(loading);
+      projectDetail.replaceChildren();
+      const detailLoading = document.createElement("div");
+      detailLoading.className = "empty";
+      detailLoading.textContent = "Загрузка…";
+      projectDetail.append(detailLoading);
       try {
         const response = await fetch(new URL("api/catalog", location.href), {
           cache: "no-store",
@@ -799,6 +925,9 @@
         }
         if (!response.ok) throw new Error("bad status");
         catalog = await response.json();
+        if (selectedProjectCwd && !catalog.projects.some((project) => project.cwd === selectedProjectCwd)) {
+          selectedProjectCwd = null;
+        }
         renderProjects();
         if (!linkBanner) showBanner("");
       } catch {
@@ -849,7 +978,7 @@
       const popup = openLoadingWindow();
       starting = true;
       refreshButton.disabled = true;
-      for (const button of document.querySelectorAll(".start, .stop")) button.disabled = true;
+      for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = true;
       showBanner("Запускаю OMP: " + label + "…", false);
       let result = null;
       let fallbackUrl = null;
@@ -890,7 +1019,7 @@
       } finally {
         starting = false;
         refreshButton.disabled = false;
-        for (const button of document.querySelectorAll(".start, .stop")) button.disabled = false;
+        for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = false;
       }
       if (result) {
         if (result.opened) {
@@ -939,7 +1068,7 @@
       if (starting) return;
       starting = true;
       refreshButton.disabled = true;
-      for (const button of document.querySelectorAll(".start, .stop")) button.disabled = true;
+      for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = true;
       showBanner("Закрываю OMP: " + label + "…", false);
       let done = null;
       try {
@@ -961,12 +1090,67 @@
       } finally {
         starting = false;
         refreshButton.disabled = false;
-        for (const button of document.querySelectorAll(".start, .stop")) button.disabled = false;
+        for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = false;
       }
       if (done) {
         if (currentView === "projects") await loadCatalog();
         else await refresh();
         showBanner(done.pending ? (done.message || "OMP закрывается.") : "Сессия закрыта.", false);
+      }
+    }
+
+    function requestDelete(button, sessionId, cwd, label) {
+      if (starting) return;
+      if (button.dataset.confirm === "1") {
+        button.dataset.confirm = "";
+        if (button._resetTimer) clearTimeout(button._resetTimer);
+        button.textContent = "Удалить";
+        deleteSession(sessionId, cwd, label);
+        return;
+      }
+      button.dataset.confirm = "1";
+      button.textContent = "Точно?";
+      button.title = "Нажми ещё раз: сессия и её история будут удалены";
+      if (button._resetTimer) clearTimeout(button._resetTimer);
+      button._resetTimer = setTimeout(() => {
+        if (!button.dataset.confirm) return;
+        button.dataset.confirm = "";
+        button.textContent = "Удалить";
+        button.title = "Удалить сессию и её историю без возможности восстановления";
+      }, 4000);
+    }
+
+    async function deleteSession(sessionId, cwd, label) {
+      if (starting) return;
+      starting = true;
+      refreshButton.disabled = true;
+      for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = true;
+      showBanner("Удаляю сессию: " + label + "…", false);
+      let deleted = false;
+      try {
+        const response = await fetch(new URL("api/delete", location.href), {
+          method: "POST",
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ sessionId, cwd }),
+        });
+        let data = {};
+        try {
+          data = await response.json();
+        } catch {}
+        if (!response.ok) throw new Error(data.message || data.error || "delete failed");
+        deleted = true;
+      } catch (err) {
+        showBanner("Не удалось удалить: " + (err instanceof Error ? err.message : "ошибка"), true);
+      } finally {
+        starting = false;
+        refreshButton.disabled = false;
+        for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = false;
+      }
+      if (deleted) {
+        await loadCatalog();
+        showBanner("Сессия удалена.", false);
       }
     }
 
@@ -1023,6 +1207,10 @@
       });
     }
     projectFilter.addEventListener("input", renderProjects);
+    tempSessionBtn.addEventListener("click", () => {
+      if (starting) return;
+      startSession({ temp: true }, "Временная сессия /tmp");
+    });
     newFolderForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const slug = newSlug.value.trim();

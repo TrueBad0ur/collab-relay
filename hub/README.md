@@ -36,8 +36,10 @@ URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
 | `GET /` | HTML-список |
 | `GET /api/hosts` | JSON со статусами, без ссылок |
 | `GET /api/catalog` | Проекты + исторические сессии + активные instance |
-| `POST /api/start` | `{cwd}`, `{cwd,resume}` или `{create}` → запуск omp, ждёт хост, отдаёт fragment URL |
+| `GET /api/cost?room=<roomId>` | Трата сессии в USD для room (только с hub-авторизацией); `{ok,cost,tokens,updatedAt}` |
+| `POST /api/start` | `{cwd}`, `{cwd,resume}`, `{create}` или `{temp:true}` → запуск omp, ждёт хост, отдаёт fragment URL |
 | `POST /api/stop` | `{instanceId}` → SIGTERM OMP-процессу по pid из реестра; сессия не удаляется |
+| `POST /api/delete` | `{sessionId, cwd?}` → удалить JSONL, артефакты, locks, строки `history.db`, hub alias; активная → 409 |
 | `GET /open/<instanceId>/control\|view` | 302 на свежую ссылку (web-client fragment URL) |
 | `POST /api/link` | JSON `{instanceId, access}` → `{url}` (fragment URL, key не в path) |
 | `POST /api/alias` | JSON `{instanceId, sessionId?, alias}` → переименовать/сбросить имя |
@@ -45,6 +47,13 @@ URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
 
 `GET /api/hosts` отдаёт `alias` и `lastResponseAt` вместе с метаданными.
 
+`GET /api/cost` сопоставляет room id с сессией: hub запоминает `roomId -> sessionId`
+при каждой выдаче ссылки (`/open`, `/api/start`, `/api/link`), а для старой ссылки
+один раз лениво находит комнату через активные хосты (room id стабилен на время
+жизни хоста). Трата считается по JSONL сессии: суммы `usage.cost.total` у
+`message`/assistant и `model_usage` (совпадает с `$` в статусной строке OMP TUI),
+кэшируется по size/mtime. Без SSO-куки hub endpoint отвечает 403; web-клиент relay
+тогда просто не показывает чип.
 ## Имена сессий
 
 Кнопка `✎` у названия сохраняет пользовательское имя в `data/aliases.json`
@@ -57,9 +66,12 @@ hub: `sessionName` в самом omp не меняется.
 
 `GET /api/catalog` собирает исторические сессии из первого `title`/`session`
 JSONL-заголовка (`cwd`, время) и каталоги `~/repos`; активные хосты добавляются
-по `sessionId`. UI-вкладка «Проекты» показывает проекты, «Продолжить» запускает
-`omp --resume=<sessionId>`, «Новая сессия» — `omp --session-id=<uuid>`. Новую
-папку можно создать только в `~/repos`.
+по `sessionId`. UI-вкладка «Проекты» - master-detail: слева список проектов
+(на телефоне горизонтальная лента), справа сессии выбранного проекта;
+«Продолжить» запускает `omp --resume=<sessionId>`, «Новая сессия» —
+`omp --session-id=<uuid>`. Кнопка «Временная сессия (/tmp)» сразу создаёт
+сессию с cwd `/tmp`; она остаётся в проекте `/tmp` и продолжается как любая
+другая. Новую папку можно создать только в `~/repos`.
 
 Сам `omp` стартует не в контейнере, а host-сервисом `launcher/` (uid 1000) по
 Unix-сокету `~/.omp/run/collab-launcher.sock`; контейнер видит его через
@@ -87,6 +99,13 @@ Launcher передаёт `--thinking=<defaultThinkingLevel>` из эффект�
 session-lock (`session is currently in use`); поэтому перед запуском второго
 OMP в консоли её нужно закрыть кнопкой «Стоп» (или подключиться к tmux
 `tmux attach -t collab-<prefix>` для hub-запущенной).
+
+Неактивную сессию можно удалить кнопкой **«Удалить»** (два нажатия: `Удалить`
+-> `Точно?`): `POST /api/delete` просит launcher проверить отсутствие активной
+сессии (registry + POSIX-lock `session-owners/<id>.lock`), затем удаляет JSONL,
+каталог артефактов с тем же basename, lock-файлы, строки `history.db`
+(`history`, `session_titles`, `session_recaps`, `composer_prediction_*`) и alias
+в hub. Активная сессия отклоняется с 409 - сначала «Стоп».
 
 ## Авторизация
 

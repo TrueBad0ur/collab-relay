@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Local launcher for omp sessions, used by collab-hub over a Unix socket."""
+import fcntl
 import json
 import os
 import re
 import shlex
+import shutil
+import sqlite3
 import signal
 import socket
 import socketserver
@@ -19,6 +22,8 @@ REG_DIR = os.environ.get("OMP_REGISTRY_DIR", os.path.join(OMP_HOME, ".omp/run/co
 REPOS_DIR = os.environ.get("REPOS_DIR", os.path.join(OMP_HOME, "repos"))
 OMP_BIN = os.environ.get("OMP_BIN", os.path.join(OMP_HOME, ".local/bin/omp"))
 TMUX_BIN = os.environ.get("TMUX_BIN", "/usr/bin/tmux")
+OWNER_DIR = os.path.join(OMP_HOME, ".omp/run/session-owners")
+HISTORY_DB = os.path.join(OMP_HOME, ".omp/agent/history.db")
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -140,8 +145,20 @@ def start_session(req):
     create = req.get("create")
     resume = req.get("resume")
     cwd = req.get("cwd")
+    temp = req.get("temp")
+    if temp is not None and temp is not True:
+        raise LauncherError("invalid temp flag")
 
-    if create is not None:
+    if temp is True:
+        if create is not None or resume is not None or cwd is not None:
+            raise LauncherError("temp cannot be combined with cwd/resume/create")
+        cwd = "/tmp"
+        if not os.path.isdir(cwd):
+            raise LauncherError("temporary folder is missing")
+        session_id = str(uuid.uuid4())
+        args = [OMP_BIN, f"--session-id={session_id}"]
+        resumed = False
+    elif create is not None:
         if cwd is not None or resume is not None:
             raise LauncherError("create cannot be combined with cwd/resume")
         if not isinstance(create, str) or not SLUG_RE.match(create):
@@ -183,7 +200,7 @@ def start_session(req):
             args = [OMP_BIN, f"--resume={resume}"]
             resumed = True
         else:
-            if not (is_under(cwd, REPOS_DIR) or has_history(cwd)):
+            if not (is_under(cwd, REPOS_DIR) or cwd == "/tmp" or has_history(cwd)):
                 raise LauncherError("new sessions are only allowed in ~/repos or existing projects")
             session_id = str(uuid.uuid4())
             args = [OMP_BIN, f"--session-id={session_id}"]
@@ -315,6 +332,169 @@ def stop_session(req):
     raise LauncherError("omp did not exit after SIGTERM")
 
 
+def find_session_files(session_id):
+    files = []
+    try:
+        dirs = os.listdir(SESSIONS_DIR)
+    except OSError:
+        return files
+    for entry in dirs:
+        d = os.path.join(SESSIONS_DIR, entry)
+        if not os.path.isdir(d):
+            continue
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for name in names:
+            if not name.endswith(".jsonl"):
+                continue
+            m = SESSION_SUFFIX_RE.search(name)
+            if not m or m.group(1) != session_id:
+                continue
+            path = os.path.join(d, name)
+            if os.path.isfile(path):
+                files.append(path)
+    return files
+
+
+def session_active_in_registry(session_id):
+    try:
+        names = os.listdir(REG_DIR)
+    except OSError:
+        return False
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(REG_DIR, name), "r", encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except Exception:
+            continue
+        if not isinstance(meta, dict) or meta.get("sessionId") != session_id:
+            continue
+        pid = meta.get("pid")
+        if isinstance(pid, int) and pid > 1 and proc_alive(pid):
+            return True
+    return False
+
+
+def delete_session_db(session_id):
+    if not os.path.exists(HISTORY_DB):
+        return
+    try:
+        con = sqlite3.connect(HISTORY_DB, timeout=5)
+    except sqlite3.Error as exc:
+        raise LauncherError(f"history database unavailable: {exc}")
+    try:
+        con.execute("PRAGMA busy_timeout=5000")
+        statements = [
+            ("DELETE FROM composer_prediction_accepts WHERE offer_id IN "
+             "(SELECT id FROM composer_prediction_offers WHERE session_id=?)", (session_id,)),
+            ("DELETE FROM composer_prediction_offers WHERE session_id=?", (session_id,)),
+            ("DELETE FROM history WHERE session_id=?", (session_id,)),
+            ("DELETE FROM session_recaps WHERE session_id=?", (session_id,)),
+            ("DELETE FROM session_titles WHERE session_id=?", (session_id,)),
+        ]
+        with con:
+            for sql, args in statements:
+                try:
+                    con.execute(sql, args)
+                except sqlite3.OperationalError as exc:
+                    if "no such table" in str(exc).lower():
+                        continue
+                    raise
+    except sqlite3.Error as exc:
+        raise LauncherError(f"history database delete failed: {exc}")
+    finally:
+        con.close()
+
+
+def delete_session(req):
+    if not isinstance(req, dict) or req.get("op") != "delete":
+        raise LauncherError("unsupported request")
+    session_id = req.get("sessionId")
+    if not isinstance(session_id, str) or not UUID_RE.match(session_id):
+        raise LauncherError("invalid session id")
+    requested_cwd = req.get("cwd")
+    if requested_cwd is not None:
+        if (not isinstance(requested_cwd, str) or not requested_cwd.startswith("/")
+                or len(requested_cwd) > 4096 or any(ch in requested_cwd for ch in "\x00\r\n")):
+            raise LauncherError("invalid cwd")
+    files = find_session_files(session_id)
+    if not files:
+        raise LauncherError("session not found")
+    for path in files:
+        actual_cwd = read_session_cwd(path)
+        if actual_cwd and requested_cwd is not None:
+            if os.path.realpath(actual_cwd) != os.path.realpath(requested_cwd):
+                raise LauncherError("session belongs to another folder")
+
+    # OMP holds a POSIX lock (lockf) on session-owners/<id>.lock while the
+    # session is open, including console sessions without collab. Registry
+    # metas are checked too for the brief window before the lock is taken.
+    if session_active_in_registry(session_id):
+        raise LauncherError("session is active; stop it first")
+    lock_path = os.path.join(OWNER_DIR, session_id + ".lock")
+    lock_fd = None
+    try:
+        try:
+            lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.lockf(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise LauncherError("session is active; stop it first")
+        except OSError as exc:
+            raise LauncherError(f"cannot lock session: {exc.strerror or exc}")
+        if session_active_in_registry(session_id):
+            raise LauncherError("session is active; stop it first")
+
+        delete_session_db(session_id)
+        for path in files:
+            base = path[:-len(".jsonl")]
+            sidecar = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".lock.os")
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                raise LauncherError(f"cannot remove session file: {exc.strerror or exc}")
+            try:
+                os.remove(sidecar)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
+            if os.path.isdir(base):
+                try:
+                    shutil.rmtree(base)
+                except OSError as exc:
+                    raise LauncherError(f"cannot remove session artifacts: {exc.strerror or exc}")
+            try:
+                os.rmdir(os.path.dirname(path))
+            except OSError:
+                pass
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.lockf(lock_fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(lock_fd)
+            except OSError:
+                pass
+    try:
+        for name in os.listdir(OWNER_DIR):
+            if name.startswith(session_id + "."):
+                try:
+                    os.remove(os.path.join(OWNER_DIR, name))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return {"ok": True, "sessionId": session_id}
+
+
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         line = self.rfile.readline(65536)
@@ -324,6 +504,8 @@ class Handler(socketserver.StreamRequestHandler):
             req = json.loads(line.decode("utf-8"))
             if isinstance(req, dict) and req.get("op") == "stop":
                 resp = stop_session(req)
+            elif isinstance(req, dict) and req.get("op") == "delete":
+                resp = delete_session(req)
             else:
                 resp = start_session(req)
         except LauncherError as exc:

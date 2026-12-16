@@ -6,6 +6,13 @@ asked by `collab-hub`.
 
 - `omp --session-id=<new-uuid>` (with tmux `-c <cwd>`) for a fresh session.
 - `omp --resume=<sessionId>` for an old session.
+- `op: "start", temp: true` starts a new session with cwd `/tmp`; it appears
+  under the `/tmp` project and can be continued later.
+- `op: "delete"` verifies the session is not active (registry metas plus a
+  POSIX `lockf` on `session-owners/<id>.lock`), removes its rows from
+  `~/.omp/agent/history.db`, deletes the JSONL file, matching artifact
+  directory and `.lock.os` sidecar, and drops owner lock/draft files. Active
+  sessions are refused with `session is active; stop it first`.
 - Both get `--thinking=<value>` from the current effective `defaultThinkingLevel`
   (`omp config get defaultThinkingLevel --json` in the target folder). OMP
   otherwise restores a resumed session's saved `thinking_level_change` (often

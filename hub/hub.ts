@@ -33,6 +33,7 @@ const TOKEN_RE = /^[0-9a-f]{32,128}$/i;
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SESSION_FILE_RE = /_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const ROOM_RE = /^[A-Za-z0-9_-]{10,64}$/;
 
 interface Meta {
   version: 1;
@@ -396,6 +397,21 @@ try {
 }
 loadAliases();
 
+// roomId -> sessionId, filled whenever the hub generates a link. If a guest
+// page asks for a room the hub did not generate (e.g. an older link), discover
+// it lazily from active hosts (room ids are stable for the host lifetime).
+const roomSessions = new Map<string, string>();
+
+interface CostCache {
+  file: string;
+  size: number;
+  mtimeMs: number;
+  cost: number;
+  tokens: number;
+  updatedAt: number;
+}
+const costCache = new Map<string, CostCache>();
+
 async function mapLimit<T, R>(
   items: T[],
   limit: number,
@@ -609,10 +625,149 @@ async function listCatalog(): Promise<{ updatedAt: number; reposDir: string; pro
   return { updatedAt: Date.now(), reposDir: REPOS_DIR, projects };
 }
 
+function roomIdFromLink(link: string): string | null {
+  const candidates: string[] = [];
+  try {
+    const url = new URL(link);
+    if (url.hash) {
+      let hash = url.hash.slice(1);
+      try {
+        hash = decodeURIComponent(hash);
+      } catch {
+        // keep raw hash
+      }
+      candidates.push(hash);
+    }
+    candidates.push(url.pathname);
+  } catch {
+    return null;
+  }
+  for (let candidate of candidates) {
+    if (/^https?:\/\//i.test(candidate)) {
+      try {
+        candidate = new URL(candidate).pathname;
+      } catch {
+        continue;
+      }
+    }
+    const withPath = /(?:^|\/)r\/([A-Za-z0-9_-]{10,64})(?:[.#/]|$)/.exec(candidate);
+    if (withPath) return withPath[1]!;
+    const bare = /^([A-Za-z0-9_-]{10,64})(?:[.#/]|$)/.exec(candidate);
+    if (bare) return bare[1]!;
+  }
+  return null;
+}
+
+function rememberRoom(link: string, sessionId: string): void {
+  if (!SESSION_UUID_RE.test(sessionId)) return;
+  const roomId = roomIdFromLink(link);
+  if (roomId && ROOM_RE.test(roomId)) roomSessions.set(roomId, sessionId);
+}
+
+function findSessionFileById(sessionId: string): string | null {
+  try {
+    for (const entry of readdirSync(SESSIONS_DIR)) {
+      const dir = join(SESSIONS_DIR, entry);
+      let names: string[];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        if (name.endsWith(`_${sessionId}.jsonl`)) return join(dir, name);
+      }
+    }
+  } catch {
+    // sessions directory absent
+  }
+  return null;
+}
+
+function getSessionCost(sessionId: string): CostCache | null {
+  const file = findSessionFileById(sessionId);
+  if (!file) return null;
+  let stat;
+  try {
+    stat = statSync(file);
+  } catch {
+    return null;
+  }
+  const cached = costCache.get(sessionId);
+  if (cached && cached.file === file && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+    return cached;
+  }
+  let cost = 0;
+  let tokens = 0;
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isRecord(entry)) continue;
+    let usage: unknown = null;
+    if (entry.type === "message" && isRecord(entry.message) && entry.message.role === "assistant") {
+      usage = entry.message.usage;
+    } else if (entry.type === "model_usage") {
+      usage = entry.usage;
+    } else {
+      continue;
+    }
+    if (!isRecord(usage)) continue;
+    const c = usage.cost;
+    if (isRecord(c) && typeof c.total === "number" && Number.isFinite(c.total)) cost += c.total;
+    if (typeof usage.totalTokens === "number" && Number.isFinite(usage.totalTokens)) tokens += usage.totalTokens;
+  }
+  const result: CostCache = {
+    file,
+    size: stat.size,
+    mtimeMs: stat.mtimeMs,
+    cost,
+    tokens,
+    updatedAt: Date.now(),
+  };
+  costCache.set(sessionId, result);
+  if (costCache.size > 64) {
+    const oldest = costCache.keys().next().value;
+    if (typeof oldest === "string") costCache.delete(oldest);
+  }
+  return result;
+}
+
 function shareLink(raw: string): string {
   const url = new URL(raw);
   if (url.hash || !url.pathname.startsWith("/r/")) return raw;
   return `${url.origin}/#${url.toString()}`;
+}
+
+async function discoverRoom(roomId: string): Promise<string | null> {
+  const known = roomSessions.get(roomId);
+  if (known) return known;
+  let hosts: Snapshot[] = [];
+  try {
+    hosts = await getSnapshots(true);
+  } catch {
+    return null;
+  }
+  for (const host of hosts) {
+    if (roomSessions.has(roomId)) break;
+    try {
+      // Room ids are stable per host; this only learns the id and registers it.
+      await generateLink(host.instanceId, "view");
+    } catch {
+      // host may be unavailable or closing
+    }
+  }
+  return roomSessions.get(roomId) ?? null;
 }
 
 function validateLink(raw: unknown): string {
@@ -701,8 +856,10 @@ async function generateLink(
         generation: snapshot.generation,
       });
       if (response.ok === true && response.v === 1) {
+        const linkUrl = shareLink(validateLink(response.url));
+        rememberRoom(linkUrl, snapshot.sessionId);
         return {
-          url: shareLink(validateLink(response.url)),
+          url: linkUrl,
           instanceId,
           generation: snapshot.generation,
           access,
@@ -866,6 +1023,28 @@ const server = Bun.serve({
     if (req.method === "GET" && path === "/api/catalog") {
       return json(await listCatalog());
     }
+    if (req.method === "GET" && path === "/api/cost") {
+      try {
+        const roomId = url.searchParams.get("room") ?? "";
+        if (!ROOM_RE.test(roomId)) throw new HubError(400, "bad_request");
+        let sessionId = roomSessions.get(roomId) ?? null;
+        if (!sessionId) sessionId = await discoverRoom(roomId);
+        if (!sessionId) return json({ error: "unknown_room" }, 404);
+        const cost = getSessionCost(sessionId);
+        if (!cost) {
+          return json({ ok: true, cost: 0, tokens: 0, updatedAt: Date.now() });
+        }
+        return json({
+          ok: true,
+          cost: cost.cost,
+          tokens: cost.tokens,
+          updatedAt: cost.updatedAt,
+        });
+      } catch (err) {
+        const hubError = err instanceof HubError ? err : new HubError(500, "internal");
+        return error(hubError.code, hubError.status);
+      }
+    }
     if (req.method === "POST" && path === "/api/start") {
       try {
         if (!originAllowed(req)) throw new HubError(403, "forbidden");
@@ -882,8 +1061,14 @@ const server = Bun.serve({
         const create = body.create;
         const cwdValue = body.cwd;
         const resume = body.resume;
+        const temp = body.temp;
         let request: Record<string, unknown>;
-        if (create !== undefined) {
+        if (temp === true) {
+          if (create !== undefined || cwdValue !== undefined || resume !== undefined) {
+            throw new HubError(400, "bad_request");
+          }
+          request = { op: "start", temp: true };
+        } else if (create !== undefined) {
           if (typeof create !== "string" || !SLUG_RE.test(create)) throw new HubError(400, "bad_request");
           if (cwdValue !== undefined || resume !== undefined) throw new HubError(400, "bad_request");
           request = { op: "start", create };
@@ -1011,6 +1196,74 @@ const server = Bun.serve({
           instanceId,
           message: "OMP закрывается, но хост ещё виден в реестре.",
         });
+      } catch (err) {
+        const hubError = err instanceof HubError ? err : new HubError(500, "internal");
+        return error(hubError.code, hubError.status);
+      }
+    }
+    if (req.method === "POST" && path === "/api/delete") {
+      try {
+        if (!originAllowed(req)) throw new HubError(403, "forbidden");
+        const contentType = req.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          throw new HubError(415, "unsupported_media_type");
+        }
+        const fetchSite = req.headers.get("sec-fetch-site");
+        if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+          throw new HubError(403, "forbidden");
+        }
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HubError(400, "bad_request");
+        const sessionId = body.sessionId;
+        if (typeof sessionId !== "string" || !SESSION_UUID_RE.test(sessionId)) {
+          throw new HubError(400, "bad_request");
+        }
+        const cwdValue = body.cwd;
+        if (
+          cwdValue !== undefined &&
+          (typeof cwdValue !== "string" ||
+            !cwdValue.startsWith("/") ||
+            cwdValue.length > 4096 ||
+            /[\u0000\r\n]/.test(cwdValue))
+        ) {
+          throw new HubError(400, "bad_request");
+        }
+        let reply: Record<string, unknown>;
+        try {
+          reply = await launcherQuery(
+            cwdValue !== undefined
+              ? { op: "delete", sessionId, cwd: cwdValue }
+              : { op: "delete", sessionId },
+          );
+        } catch {
+          return json(
+            { error: "launcher_unavailable", message: "launcher недоступен; проверь cron/service" },
+            503,
+          );
+        }
+        if (reply.ok !== true) {
+          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "не удалось удалить сессию";
+          const status = /active/i.test(detail) ? 409 : /not found/i.test(detail) ? 404 : 502;
+          return json(
+            {
+              error: status === 409 ? "session_active" : status === 404 ? "not_found" : "delete_failed",
+              message: detail,
+            },
+            status,
+          );
+        }
+        if (aliases[sessionId]) {
+          delete aliases[sessionId];
+          try {
+            saveAliases();
+          } catch {
+            // Session files are already gone; alias can be cleaned on next write.
+          }
+        }
+        for (const [roomId, mappedSessionId] of roomSessions) {
+          if (mappedSessionId === sessionId) roomSessions.delete(roomId);
+        }
+        return json({ ok: true, deleted: true, sessionId });
       } catch (err) {
         const hubError = err instanceof HubError ? err : new HubError(500, "internal");
         return error(hubError.code, hubError.status);
