@@ -43,9 +43,14 @@ URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
 | `GET /open/<instanceId>/control\|view` | 302 на свежую ссылку (web-client fragment URL) |
 | `POST /api/link` | JSON `{instanceId, access}` → `{url}` (fragment URL, key не в path) |
 | `POST /api/alias` | JSON `{instanceId, sessionId?, alias}` → переименовать/сбросить имя |
+| `POST /api/alias-room` | JSON `{room, alias}` → то же по room id (для кнопки ✎ внутри web-сессии) |
 | `GET /healthz` | `ok` |
 
 `GET /api/hosts` отдаёт `alias` и `lastResponseAt` вместе с метаданными.
+`GET /api/cost` также возвращает `alias` этой сессии; overlay на guest-странице
+подставляет его в `.sh-title` и `document.title`, а кнопка `✎` рядом с именем
+вызывает `/api/alias-room`. Всё это требует hub SSO; без него alias не
+показывается и не меняется.
 
 `GET /api/cost` сопоставляет room id с сессией: hub запоминает `roomId -> sessionId`
 при каждой выдаче ссылки (`/open`, `/api/start`, `/api/link`), а для старой ссылки

@@ -34,7 +34,11 @@ alias; active sessions must be stopped first.
 Inside a guest session, a small `$…` chip in the header (fixed under the header
 on phones) shows live session spend, matching the `$` total in the OMP TUI. It
 comes from `GET /hub/api/cost?room=<roomId>` (hub SSO required) and the session
-JSONL `usage.cost.total` of assistant messages plus `model_usage`.
+JSONL `usage.cost.total` of assistant messages plus `model_usage`. The same
+response carries the hub alias: the guest header title shows the alias instead
+of the old OMP session name, and a `✎` button next to it renames the session
+from inside the chat via `POST /hub/api/alias-room` (empty value restores the
+OMP name). Renames made in the hub are picked up within one 5s poll.
 
 Starting or continuing a session opens it in a new tab/window; the hub page
 stays open. The launcher is asked over

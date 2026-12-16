@@ -1020,6 +1020,45 @@ const server = Bun.serve({
         return error(hubError.code, hubError.status);
       }
     }
+    if (req.method === "POST" && path === "/api/alias-room") {
+      try {
+        if (!originAllowed(req)) throw new HubError(403, "forbidden");
+        const contentType = req.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          throw new HubError(415, "unsupported_media_type");
+        }
+        const fetchSite = req.headers.get("sec-fetch-site");
+        if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+          throw new HubError(403, "forbidden");
+        }
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HubError(400, "bad_request");
+        const roomId = body.room;
+        const aliasValue = body.alias;
+        if (typeof roomId !== "string" || !ROOM_RE.test(roomId)) {
+          throw new HubError(400, "bad_request");
+        }
+        if (typeof aliasValue !== "string") throw new HubError(400, "bad_request");
+        let sessionId = roomSessions.get(roomId) ?? null;
+        if (!sessionId) sessionId = await discoverRoom(roomId);
+        if (!sessionId) throw new HubError(404, "not_found");
+        const alias = aliasValue.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120);
+        const previous = aliases[sessionId];
+        if (alias) aliases[sessionId] = alias;
+        else delete aliases[sessionId];
+        try {
+          saveAliases();
+        } catch {
+          if (previous) aliases[sessionId] = previous;
+          else delete aliases[sessionId];
+          throw new HubError(500, "alias_write_failed");
+        }
+        return json({ ok: true, alias: alias || null });
+      } catch (err) {
+        const hubError = err instanceof HubError ? err : new HubError(500, "internal");
+        return error(hubError.code, hubError.status);
+      }
+    }
     if (req.method === "GET" && path === "/api/catalog") {
       return json(await listCatalog());
     }
@@ -1030,15 +1069,17 @@ const server = Bun.serve({
         let sessionId = roomSessions.get(roomId) ?? null;
         if (!sessionId) sessionId = await discoverRoom(roomId);
         if (!sessionId) return json({ error: "unknown_room" }, 404);
+        const alias = aliases[sessionId] ?? null;
         const cost = getSessionCost(sessionId);
         if (!cost) {
-          return json({ ok: true, cost: 0, tokens: 0, updatedAt: Date.now() });
+          return json({ ok: true, cost: 0, tokens: 0, updatedAt: Date.now(), alias });
         }
         return json({
           ok: true,
           cost: cost.cost,
           tokens: cost.tokens,
           updatedAt: cost.updatedAt,
+          alias,
         });
       } catch (err) {
         const hubError = err instanceof HubError ? err : new HubError(500, "internal");
