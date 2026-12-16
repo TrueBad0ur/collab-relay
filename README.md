@@ -23,9 +23,12 @@ The hub's **Проекты** tab lists historical omp sessions (from
 `~/.omp/agent/sessions`) and existing folders under `~/repos`. **Продолжить**
 starts `omp --resume=<sessionId>`; **Новая сессия** starts
 `omp --session-id=<uuid>`; creating a new folder is limited to `~/repos`.
-The hub asks the host launcher over
+Starting or continuing a session opens it in a new tab/window; the hub page
+stays open. The launcher is asked over
 `/home/omp/.omp/run/collab-launcher.sock`; omp runs in tmux, so it survives the
-hub page and can be attached with `tmux attach -t collab-<prefix>`.
+hub page and can be attached with `tmux attach -t collab-<prefix>`. If the
+browser blocks the popup, the hub stays on its page and shows an
+"Открыть сессию" link that opens the same fragment URL in a new tab.
 
 **Стоп** in the hub closes the OMP process with SIGTERM (no file deletion and no
 SIGKILL); the session history is preserved, so after stopping you can run
@@ -33,9 +36,17 @@ SIGKILL); the session history is preserved, so after stopping you can run
 While an OMP session is still alive it holds the session lock; use **Стоп**
 first or `tmux attach` to the hub-started session.
 
+Continue/New Session pass explicit `--thinking=<defaultThinkingLevel>` from
+`omp config get` because OMP resume otherwise restores the session's saved
+thinking level and ignores the config default. OMP's `auto` is resolved to a
+concrete level (TUI shows the auto icon; the web guest may still show `high`).
+
 Boot persistence is via the user's crontab (`@reboot` + per-minute keepalive,
 see `launcher/crontab.example`); lingering for the systemd user manager is not
-permitted without root.
+permitted without root. Run the launcher from cron only: stopping a transient
+`systemd-run --user` unit kills its cgroup, including tmux and all OMP sessions.
+To reload launcher code kill only `collab-launcher.py`; `run-launcher.sh`
+restarts it and tmux survives.
 
 ## Run
 

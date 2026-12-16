@@ -23,6 +23,7 @@ TMUX_BIN = os.environ.get("TMUX_BIN", "/usr/bin/tmux")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SESSION_SUFFIX_RE = re.compile(r"_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$")
+THINKING_LEVELS = {"off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"}
 
 
 class LauncherError(Exception):
@@ -111,6 +112,27 @@ def tmux_error_output(name):
         return ""
 
 
+def config_default_thinking(workdir):
+    """Read the effective defaultThinkingLevel, including project config."""
+    env = os.environ.copy()
+    env["HOME"] = OMP_HOME
+    try:
+        r = subprocess.run(
+            [OMP_BIN, "config", "get", "defaultThinkingLevel", "--json"],
+            cwd=workdir, env=env, capture_output=True, text=True, timeout=5,
+        )
+    except Exception:
+        return None
+    if r.returncode != 0:
+        return None
+    try:
+        data = json.loads(r.stdout)
+    except Exception:
+        return None
+    value = data.get("value") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value in THINKING_LEVELS else None
+
+
 def start_session(req):
     if not isinstance(req, dict) or req.get("op") != "start":
         raise LauncherError("unsupported request")
@@ -166,6 +188,13 @@ def start_session(req):
             session_id = str(uuid.uuid4())
             args = [OMP_BIN, f"--session-id={session_id}"]
             resumed = False
+
+    # OMP resumes a session's saved thinking_level_change (often "high")
+    # instead of applying defaultThinkingLevel; pass the config value explicitly
+    # so the hub's Continue/New Session follow ~/.omp/agent/config.yml.
+    thinking = config_default_thinking(cwd)
+    if thinking:
+        args.append(f"--thinking={thinking}")
 
     tmux_name = "collab-" + session_id.replace("-", "")[:10]
     if tmux_has_session(tmux_name):

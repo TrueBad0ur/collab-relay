@@ -107,6 +107,7 @@
       font-size: 12.5px;
     }
     .banner.bad { border-left-color: var(--bad); color: var(--bad); }
+    .banner a { color: var(--accent); font-weight: 600; }
     .list { border-top: 1px solid var(--line); }
     .row {
       display: grid;
@@ -414,6 +415,7 @@
     let catalogLoading = false;
     let currentView = "active";
     let catalog = null;
+    let linkBanner = false;
 
     const inputLabels = {
       approval: "подтверждение",
@@ -422,9 +424,26 @@
     };
 
     function showBanner(message, bad) {
+      linkBanner = false;
       banner.textContent = message || "";
       banner.hidden = !message;
       banner.classList.toggle("bad", Boolean(bad));
+    }
+
+    function showLinkBanner(message, href) {
+      linkBanner = true;
+      banner.replaceChildren();
+      const text = document.createElement("span");
+      text.textContent = message + " ";
+      const link = document.createElement("a");
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.referrerPolicy = "no-referrer";
+      link.textContent = "Открыть сессию";
+      banner.append(text, link);
+      banner.hidden = false;
+      banner.classList.remove("bad");
     }
 
     function relativeTime(ms) {
@@ -781,7 +800,7 @@
         if (!response.ok) throw new Error("bad status");
         catalog = await response.json();
         renderProjects();
-        showBanner("");
+        if (!linkBanner) showBanner("");
       } catch {
         showBanner("Не удалось загрузить проекты.", true);
       } finally {
@@ -804,14 +823,36 @@
       else refresh();
     }
 
+    function openLoadingWindow() {
+      let popup = null;
+      try {
+        popup = window.open("about:blank", "_blank");
+      } catch {
+        return null;
+      }
+      if (!popup) return null;
+      try {
+        popup.document.title = "Запускаю OMP…";
+        // about:blank has no body until its document is populated in some browsers.
+        if (!popup.document.body) popup.document.write("<!doctype html><meta charset=utf-8><body></body>");
+        popup.document.body.style.cssText =
+          "margin:0;padding:32px 24px;font:16px/1.5 system-ui,sans-serif;color:#121418;background:#f5f6f8";
+        popup.document.body.textContent = "Запускаю OMP…";
+        popup.opener = null;
+      } catch {}
+      return popup;
+    }
+
     async function startSession(payload, label) {
       if (starting) return;
+      // Open synchronously in the click handler so popup blockers allow it.
+      const popup = openLoadingWindow();
       starting = true;
       refreshButton.disabled = true;
       for (const button of document.querySelectorAll(".start, .stop")) button.disabled = true;
       showBanner("Запускаю OMP: " + label + "…", false);
       let result = null;
-      let navigating = false;
+      let fallbackUrl = null;
       try {
         const response = await fetch(new URL("api/start", location.href), {
           method: "POST",
@@ -826,29 +867,50 @@
         } catch {}
         if (!response.ok) throw new Error(data.message || data.error || "start failed");
         if (data.url) {
-          navigating = true;
-          location.href = data.url;
-          return;
+          if (popup && !popup.closed) {
+            popup.location.href = data.url;
+            result = { opened: true };
+          } else {
+            if (popup) { try { popup.close(); } catch {} }
+            fallbackUrl = data.instanceId
+              ? new URL(
+                  "open/" + encodeURIComponent(data.instanceId) + "/" + (data.access === "view" ? "view" : "control"),
+                  location.href
+                ).toString()
+              : data.url;
+            result = { fallback: true };
+          }
+        } else {
+          if (popup && !popup.closed) { try { popup.close(); } catch {} }
+          result = data;
         }
-        result = data;
       } catch (err) {
+        if (popup && !popup.closed) { try { popup.close(); } catch {} }
         showBanner("Не удалось запустить: " + (err instanceof Error ? err.message : "ошибка"), true);
       } finally {
-        if (!navigating) {
-          starting = false;
-          refreshButton.disabled = false;
-          for (const button of document.querySelectorAll(".start, .stop")) button.disabled = false;
-        }
+        starting = false;
+        refreshButton.disabled = false;
+        for (const button of document.querySelectorAll(".start, .stop")) button.disabled = false;
       }
       if (result) {
-        setView("active", false);
-        await refresh();
-        showBanner(
-          result.pending
-            ? (result.message || "OMP запущен, но сессия ещё не появилась.")
-            : "OMP запущен.",
-          false
-        );
+        if (result.opened) {
+          if (currentView === "projects") await loadCatalog();
+          else await refresh();
+          showBanner("Сессия открыта в новой вкладке.", false);
+        } else if (result.fallback) {
+          if (currentView === "projects") await loadCatalog();
+          else await refresh();
+          showLinkBanner("Новая вкладка не открылась автоматически.", fallbackUrl);
+        } else {
+          setView("active", false);
+          await refresh();
+          showBanner(
+            result.pending
+              ? (result.message || "OMP запущен, но сессия ещё не появилась.")
+              : "OMP запущен.",
+            false
+          );
+        }
       }
     }
 
@@ -930,7 +992,7 @@
         if (editing) return;
         const hosts = Array.isArray(data.hosts) ? data.hosts : [];
         render(hosts, data.updatedAt || Date.now());
-        showBanner("");
+        if (!linkBanner) showBanner("");
       } catch {
         showBanner("Не удалось загрузить список сессий.", true);
       } finally {

@@ -66,7 +66,18 @@ Unix-сокету `~/.omp/run/collab-launcher.sock`; контейнер види
 read-only mount `~/.omp/run`. Launcher запускает `omp` в tmux-сессии
 `collab-<id-prefix>` и проверяет, что процесс не умер на старте. `POST /api/start`
 ждёт появления хоста (по `sessionId`) до 25 секунд, затем генерирует свежую
-fragment-ссылку; UI сразу переходит в неё.
+fragment-ссылку. UI открывает её в новой вкладке (окно создаётся синхронно в
+обработчике клика, до fetch); текущая страница hub остаётся. Если popup
+заблокирован, страница показывает ссылку «Открыть сессию» (`/open/...`, тоже
+`target="_blank"`).
+
+Launcher передаёт `--thinking=<defaultThinkingLevel>` из эффективного
+`omp config get defaultThinkingLevel --json` для new и resume: OMP при resume
+иначе восстанавливает сохранённый в сессии `high` и не применяет
+`defaultThinkingLevel`. В TUI `auto` показывается иконкой (`⟳`), а web-guest
+показывает разрешённый уровень (`thinking → high`); это не значит, что config
+не прочитан. Уже запущенный OMP config не перечитывает — для него «Стоп» ->
+«Продолжить».
 
 Кнопка **«Стоп»** (в активных и в активных строках «Проектов») вызывает
 `POST /api/stop`: launcher проверяет pid из registry (`omp`-процесс, uid 1000) и
