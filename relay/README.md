@@ -23,7 +23,8 @@ guest client (`collab-web`) served from the same origin.
 `dist/` — собранный `packages/collab-web` из omp (`bun run build`), 10 файлов, ~760 KB,
 плюс локальный `dist/hub-cost.js` (подключён в `index.html`).
 
-Скрипт `hub-cost.js` добавляет в шапку web-клиента чип `$…` с тратой сессии и
+Скрипт `hub-cost.js` добавляет в шапку web-клиента чип `$…` с тратой сессии
+(включая сабагентов) и
 подставляет hub-alias в заголовок (`✎` рядом - переименование через
 `/hub/api/alias-room`):
 он берёт room id из fragment/path, запрашивает `GET /hub/api/cost?room=<roomId>`

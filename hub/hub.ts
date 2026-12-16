@@ -402,15 +402,20 @@ loadAliases();
 // it lazily from active hosts (room ids are stable for the host lifetime).
 const roomSessions = new Map<string, string>();
 
-interface CostCache {
-  file: string;
+interface CostFileCache {
   size: number;
   mtimeMs: number;
+  cost: number;
+  tokens: number;
+}
+interface CostCache {
+  signature: string;
   cost: number;
   tokens: number;
   updatedAt: number;
 }
 const costCache = new Map<string, CostCache>();
+const costFileCache = new Map<string, CostFileCache>();
 
 async function mapLimit<T, R>(
   items: T[],
@@ -684,27 +689,31 @@ function findSessionFileById(sessionId: string): string | null {
   return null;
 }
 
-function getSessionCost(sessionId: string): CostCache | null {
-  const file = findSessionFileById(sessionId);
-  if (!file) return null;
-  let stat;
+function collectJsonlFiles(root: string): string[] {
+  const out: string[] = [];
+  let entries;
   try {
-    stat = statSync(file);
+    entries = readdirSync(root, { withFileTypes: true });
   } catch {
-    return null;
+    return out;
   }
-  const cached = costCache.get(sessionId);
-  if (cached && cached.file === file && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
-    return cached;
+  for (const entry of entries) {
+    const full = join(root, entry.name);
+    if (entry.isDirectory()) out.push(...collectJsonlFiles(full));
+    else if (entry.isFile() && entry.name.endsWith(".jsonl")) out.push(full);
   }
-  let cost = 0;
-  let tokens = 0;
+  return out;
+}
+
+function parseCostFile(file: string, stat: { size: number; mtimeMs: number }): CostFileCache | null {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch {
     return null;
   }
+  let cost = 0;
+  let tokens = 0;
   for (const line of text.split("\n")) {
     if (!line) continue;
     let entry: unknown;
@@ -727,14 +736,46 @@ function getSessionCost(sessionId: string): CostCache | null {
     if (isRecord(c) && typeof c.total === "number" && Number.isFinite(c.total)) cost += c.total;
     if (typeof usage.totalTokens === "number" && Number.isFinite(usage.totalTokens)) tokens += usage.totalTokens;
   }
-  const result: CostCache = {
-    file,
-    size: stat.size,
-    mtimeMs: stat.mtimeMs,
-    cost,
-    tokens,
-    updatedAt: Date.now(),
-  };
+  return { size: stat.size, mtimeMs: stat.mtimeMs, cost, tokens };
+}
+
+function getSessionCost(sessionId: string): CostCache | null {
+  const main = findSessionFileById(sessionId);
+  if (!main) return null;
+  const files = [main, ...collectJsonlFiles(main.slice(0, -".jsonl".length))];
+  const parts: string[] = [];
+  let cost = 0;
+  let tokens = 0;
+  for (const file of files) {
+    let stat;
+    try {
+      stat = statSync(file);
+    } catch {
+      if (file === main) return null;
+      continue;
+    }
+    parts.push(`${file}\0${stat.size}\0${stat.mtimeMs}`);
+    let cachedFile = costFileCache.get(file);
+    if (!cachedFile || cachedFile.size !== stat.size || cachedFile.mtimeMs !== stat.mtimeMs) {
+      const parsed = parseCostFile(file, stat);
+      if (!parsed) {
+        if (file === main) return null;
+        continue;
+      }
+      cachedFile = parsed;
+      costFileCache.set(file, cachedFile);
+      if (costFileCache.size > 1024) {
+        const oldest = costFileCache.keys().next().value;
+        if (typeof oldest === "string") costFileCache.delete(oldest);
+      }
+    }
+    cost += cachedFile.cost;
+    tokens += cachedFile.tokens;
+  }
+  const signature = parts.join("\n");
+  const cached = costCache.get(sessionId);
+  if (cached && cached.signature === signature) return cached;
+  const result: CostCache = { signature, cost, tokens, updatedAt: Date.now() };
   costCache.set(sessionId, result);
   if (costCache.size > 64) {
     const oldest = costCache.keys().next().value;

@@ -55,8 +55,9 @@ URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
 `GET /api/cost` сопоставляет room id с сессией: hub запоминает `roomId -> sessionId`
 при каждой выдаче ссылки (`/open`, `/api/start`, `/api/link`), а для старой ссылки
 один раз лениво находит комнату через активные хосты (room id стабилен на время
-жизни хоста). Трата считается по JSONL сессии: суммы `usage.cost.total` у
-`message`/assistant и `model_usage` (совпадает с `$` в статусной строке OMP TUI),
+жизни хоста). Трата считается по JSONL сессии и всем вложенным `*.jsonl` её каталога
+артефактов (сабагенты): суммы `usage.cost.total` у `message`/assistant и
+`model_usage` (совпадает с `$` в статусной строке OMP TUI), каждый файл
 кэшируется по size/mtime. Без SSO-куки hub endpoint отвечает 403; web-клиент relay
 тогда просто не показывает чип.
 ## Имена сессий
