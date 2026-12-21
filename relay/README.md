@@ -69,6 +69,12 @@ collab:
 
 - Комнаты в памяти процесса: рестарт контейнера рвёт соединения. Host и guest переподключаются
   с backoff (и `autoStart`, и ручной `/collab`), комната пересоздаётся.
+- reverse proxy nginx по умолчанию держит `proxy_read_timeout 90s`, а Bun.serve - `idleTimeout 120s`;
+  без трафика idle WebSocket закрывался и guest переподключался/заново грузил сессию.
+  Relay каждые 30s шлёт WebSocket ping хосту и всем гостям (`HEARTBEAT_MS`, default 30000,
+  от 5000ms; `0` выключает), клиенты отвечают pong - оба таймаута сбрасываются. Сверено:
+  idle-соединение через reverse proxy живёт >128s без close. Свёрнутая вкладка на телефоне
+  по-прежнему может отвалиться, когда ОС усыпляет WebSocket, - это уже не таймаут прокси.
 - Нет `/s` (share-блобы): `/share` в omp по-прежнему ходит на `my.omp.sh/s`.
 - Лимиты: `MAX_ROOMS=128`, `MAX_GUESTS=64`, `MAX_FRAME_BYTES=8 MiB`; роль host не
   аутентифицирована отдельным секретом — доверенная LAN + reverse proxy, room ID является capability.

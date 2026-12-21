@@ -4,6 +4,7 @@ const DIST = process.env.DIST_DIR ?? new URL("./dist", import.meta.url).pathname
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 128);
 const MAX_GUESTS = Number(process.env.MAX_GUESTS ?? 64);
 const MAX_FRAME_BYTES = Number(process.env.MAX_FRAME_BYTES ?? 8 * 1024 * 1024);
+const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS ?? 30000);
 
 type Role = "host" | "guest";
 interface SocketData { roomId: string; role: Role; peerId: number }
@@ -93,6 +94,25 @@ const server = Bun.serve<SocketData>({
   },
 });
 
-const shutdown = () => { for (const r of rooms.values()) { closeGuests(r); r.host.close(1001, "relay shutting down"); } rooms.clear(); server.stop(true); process.exit(0); };
+// reverse proxy's nginx defaults to proxy_read_timeout 90s and closes idle WebSockets; Bun.serve
+// also has a 120s idleTimeout. Browsers and the omp host auto-pong WebSocket pings, so a
+// 30s ping keeps both sides of the proxy and the Bun socket alive without app traffic.
+function ping(ws: Sock) {
+  try {
+    if (typeof ws.ping === "function") ws.ping();
+  } catch {
+    // socket already closing; close handler cleans up
+  }
+}
+const heartbeat = Number.isFinite(HEARTBEAT_MS) && HEARTBEAT_MS >= 5000
+  ? setInterval(() => {
+      for (const r of rooms.values()) {
+        ping(r.host);
+        for (const g of r.guests.values()) ping(g);
+      }
+    }, HEARTBEAT_MS)
+  : null;
+
+const shutdown = () => { if (heartbeat) clearInterval(heartbeat); for (const r of rooms.values()) { closeGuests(r); r.host.close(1001, "relay shutting down"); } rooms.clear(); server.stop(true); process.exit(0); };
 process.on("SIGINT", shutdown); process.on("SIGTERM", shutdown);
 console.log(`collab relay on :${PORT}, static from ${DIST}`);
