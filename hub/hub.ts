@@ -27,6 +27,7 @@ const ALLOWED_LINK_HOSTS = (process.env.ALLOWED_LINK_HOSTS ?? "")
 const REGISTRY_TIMEOUT_MS = Number(process.env.REGISTRY_TIMEOUT_MS ?? 1500);
 const MAX_HOSTS = Number(process.env.MAX_HOSTS ?? 64);
 const CACHE_MS = Number(process.env.SNAPSHOT_CACHE_MS ?? 750);
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 const INSTANCE_RE = /^[a-z0-9-]{8,64}$/;
 const TOKEN_RE = /^[0-9a-f]{32,128}$/i;
@@ -1127,7 +1128,67 @@ const server = Bun.serve({
         return error(hubError.code, hubError.status);
       }
     }
-    if (req.method === "POST" && path === "/api/start") {
+    if (req.method === "POST" && path === "/api/upload") {
+   try {
+     if (!originAllowed(req)) throw new HubError(403, "forbidden");
+     const fetchSite = req.headers.get("sec-fetch-site");
+     if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+       throw new HubError(403, "forbidden");
+     }
+     const roomId = url.searchParams.get("room") ?? "";
+     if (!ROOM_RE.test(roomId)) throw new HubError(400, "bad_request");
+     const rawName = req.headers.get("x-file-name") ?? "";
+     let name = "";
+     try {
+       name = decodeURIComponent(rawName);
+     } catch {
+       throw new HubError(400, "bad_request");
+     }
+     if (!name || name.length > 512) throw new HubError(400, "bad_request");
+     const lengthHeader = Number(req.headers.get("content-length") ?? "0");
+     if (Number.isFinite(lengthHeader) && lengthHeader > MAX_UPLOAD_BYTES) {
+       throw new HubError(413, "too_large");
+     }
+     const bytes = new Uint8Array(await req.arrayBuffer());
+     if (bytes.byteLength === 0) throw new HubError(400, "empty_file");
+     if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new HubError(413, "too_large");
+     let sessionId = roomSessions.get(roomId) ?? null;
+     if (!sessionId) sessionId = await discoverRoom(roomId);
+     if (!sessionId) throw new HubError(404, "unknown_room");
+     let hosts: Snapshot[] = [];
+     try {
+       hosts = await getSnapshots(true);
+     } catch {
+       throw new HubError(503, "registry_unavailable");
+     }
+     const host = hosts.find((item) => item.sessionId === sessionId);
+     if (!host) throw new HubError(409, "session_not_active");
+     let reply: Record<string, unknown>;
+     try {
+       reply = await launcherQuery({
+         op: "upload",
+         sessionId,
+         cwd: host.cwd,
+         name,
+         data: Buffer.from(bytes).toString("base64"),
+       });
+     } catch {
+       return json({ error: "launcher_unavailable", message: "launcher недоступен" }, 503);
+     }
+     if (reply.ok !== true) {
+       const detail = typeof reply.error === "string" ? reply.error.slice(0, 400) : "upload failed";
+       return json({ error: "upload_failed", message: detail }, 502);
+     }
+     if (typeof reply.name !== "string" || typeof reply.path !== "string") {
+       throw new HubError(502, "upload_failed");
+     }
+     return json({ ok: true, name: reply.name, path: reply.path, size: reply.size });
+   } catch (err) {
+     const hubError = err instanceof HubError ? err : new HubError(500, "internal");
+     return error(hubError.code, hubError.status);
+   }
+ }
+ if (req.method === "POST" && path === "/api/start") {
       try {
         if (!originAllowed(req)) throw new HubError(403, "forbidden");
         const contentType = req.headers.get("content-type") ?? "";

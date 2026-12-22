@@ -40,6 +40,7 @@ URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
 | `POST /api/start` | `{cwd}`, `{cwd,resume}`, `{create}` или `{temp:true}` → запуск omp, ждёт хост, отдаёт fragment URL |
 | `POST /api/stop` | `{instanceId}` → SIGTERM OMP-процессу по pid из реестра; сессия не удаляется |
 | `POST /api/delete` | `{sessionId, cwd?}` → удалить JSONL, артефакты, locks, строки `history.db`, hub alias; активная → 409 |
+| `POST /api/upload?room=<roomId>` | raw body файла, `X-File-Name: <urlencoded>`; пишет в `<cwd сессии>/files/` через launcher (<=25 MB); возвращает `{ok,name,path,size}` |
 | `GET /open/<instanceId>/control\|view` | 302 на свежую ссылку (web-client fragment URL) |
 | `POST /api/link` | JSON `{instanceId, access}` → `{url}` (fragment URL, key не в path) |
 | `POST /api/alias` | JSON `{instanceId, sessionId?, alias}` → переименовать/сбросить имя |

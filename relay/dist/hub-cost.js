@@ -1,9 +1,14 @@
-/* Session-spend + alias overlay for the guest client, served by the relay.
+/* Session-spend + alias + upload overlay for the guest client, served by the relay.
  * It asks the hub (same origin, /hub/) for the session cost and hub alias by the
  * stable room id; the hub requires the owner's SSO session, so guests without
- * hub auth see only the native OMP UI. */
+ * hub auth see only the native OMP UI. Images are sent through OMP's native
+ * collab prompt.images field; other files are uploaded to the session's ./files. */
 (() => {
   const ROOM_RE = /^[A-Za-z0-9_-]{10,64}$/;
+  const IMAGE_TYPES = /^image\/(png|jpeg|webp|gif)$/i;
+  const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const MAX_IMAGE_TOTAL_BYTES = 6 * 1024 * 1024;
+  const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
   function parseRoom() {
     const candidates = [];
@@ -40,7 +45,15 @@
     "#hub-cost-chip{font-variant-numeric:tabular-nums}" +
     "#hub-title-edit{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:999px;background:var(--bg-raised);color:var(--fg-muted);font:12px/1 var(--font-mono);cursor:pointer;box-shadow:none}" +
     "#hub-title-edit:hover{color:var(--fg);border-color:var(--fg-muted)}" +
-    "@media (max-width:640px){#hub-title-edit{width:20px;height:20px;font-size:11px}}";
+    "@media (max-width:640px){#hub-title-edit{width:20px;height:20px;font-size:11px}}" +
+    "#hub-image-btn,#hub-file-btn{padding:0 7px;font-size:15px;line-height:1;min-width:0}" +
+    "#hub-attach-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:88px;z-index:65;max-width:min(560px,calc(100vw - 20px));display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:10px;background:var(--bg-raised);color:var(--fg);font:12px/1.3 var(--font-mono);box-shadow:0 4px 18px rgba(0,0,0,.25)}" +
+    "#hub-attach-bar[hidden]{display:none}" +
+    ".hub-attach-chip{display:inline-flex;align-items:center;gap:4px;max-width:220px;padding:2px 6px;border:1px solid var(--border);border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    ".hub-attach-chip button{border:0;background:none;color:var(--fg-muted);cursor:pointer;padding:0 2px;font:inherit}" +
+    "#hub-upload-status{position:fixed;left:50%;transform:translateX(-50%);bottom:132px;z-index:66;max-width:min(560px,calc(100vw - 20px));padding:6px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-raised);color:var(--fg);font:12px/1.3 var(--font-mono);box-shadow:0 4px 18px rgba(0,0,0,.25)}" +
+    "#hub-upload-status[hidden]{display:none}" +
+    "#hub-upload-status.error{color:var(--danger, #ff6b6b);border-color:var(--danger, #ff6b6b)}";
   document.head.append(style);
 
   let text = "";
@@ -49,6 +62,9 @@
   let originalTitle = null;
   let originalDocumentTitle = null;
   let aliasApplied = false;
+  let pendingImages = [];
+  let uploadStatusTimer = null;
+  const patchedClients = new WeakSet();
 
   function formatCost(value) {
     if (!(value >= 0) || !Number.isFinite(value)) return "";
@@ -124,8 +140,286 @@
     }
   }
 
+  function findClient() {
+    const ta = document.querySelector(".sh-composer-input");
+    if (!ta) return null;
+    const key = Object.keys(ta).find(
+      (name) => name.startsWith("__reactFiber$") || name.startsWith("__reactInternalInstance$"),
+    );
+    let fiber = key ? ta[key] : null;
+    for (let depth = 0; fiber && depth < 50; depth++, fiber = fiber.return) {
+      const props = fiber.memoizedProps;
+      if (!props || typeof props !== "object") continue;
+      for (const value of Object.values(props)) {
+        if (
+          value &&
+          typeof value === "object" &&
+          typeof value.sendPrompt === "function" &&
+          typeof value.sendUiResponse === "function"
+        ) {
+          return value;
+        }
+      }
+    }
+    return null;
+  }
+
+  function hookClient() {
+    const client = findClient();
+    if (!client || patchedClients.has(client)) return client;
+    patchedClients.add(client);
+    const original = client.sendPrompt;
+    client.sendPrompt = function (promptText, images, options) {
+      let attach = images;
+      if ((!attach || attach.length === 0) && pendingImages.length > 0) {
+        attach = pendingImages.map((item) => item.block);
+        pendingImages = [];
+        renderAttachBar();
+      }
+      return original.call(this, promptText, attach, options);
+    };
+    return client;
+  }
+
+  function setComposerText(value) {
+    const ta = document.querySelector(".sh-composer-input");
+    if (!ta) return false;
+    const desc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    if (desc && desc.set) desc.set.call(ta, value);
+    else ta.value = value;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    try {
+      ta.focus();
+      ta.setSelectionRange(value.length, value.length);
+    } catch {}
+    return true;
+  }
+
+  function appendComposerLines(lines) {
+    const ta = document.querySelector(".sh-composer-input");
+    if (!ta) return;
+    const current = ta.value || "";
+    const block = lines.join("\n");
+    const next = current ? (current.endsWith("\n") ? current : current + "\n") + block + "\n" : block + "\n";
+    setComposerText(next);
+  }
+
+  function showUploadStatus(message, isError) {
+    let el = document.getElementById("hub-upload-status");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "hub-upload-status";
+      document.body.append(el);
+    }
+    el.textContent = message;
+    el.classList.toggle("error", !!isError);
+    el.hidden = false;
+    if (uploadStatusTimer) clearTimeout(uploadStatusTimer);
+    uploadStatusTimer = setTimeout(() => {
+      el.hidden = true;
+    }, isError ? 6000 : 4000);
+  }
+
+  function renderAttachBar() {
+    let bar = document.getElementById("hub-attach-bar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "hub-attach-bar";
+      bar.hidden = true;
+      document.body.append(bar);
+    }
+    bar.replaceChildren();
+    if (pendingImages.length === 0) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    const label = document.createElement("span");
+    label.textContent = "Изображения: " + pendingImages.length;
+    bar.append(label);
+    pendingImages.forEach((item, index) => {
+      const chip = document.createElement("span");
+      chip.className = "hub-attach-chip";
+      chip.title = item.name;
+      const name = document.createElement("span");
+      name.textContent = item.name;
+      chip.append(name);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.title = "Убрать";
+      remove.setAttribute("aria-label", "Убрать " + item.name);
+      remove.addEventListener("click", () => {
+        pendingImages.splice(index, 1);
+        renderAttachBar();
+      });
+      chip.append(remove);
+      bar.append(chip);
+    });
+    const send = document.createElement("button");
+    send.type = "button";
+    send.className = "sh-btn";
+    send.textContent = "Отправить";
+    send.title = "Отправить изображения с текстом из поля";
+    send.addEventListener("click", sendPendingImages);
+    bar.append(send);
+  }
+
+  function sendPendingImages() {
+    const client = hookClient();
+    if (!client) {
+      showUploadStatus("Сессия ещё не готова", true);
+      return;
+    }
+    if (pendingImages.length === 0) return;
+    const ta = document.querySelector(".sh-composer-input");
+    const current = ta && typeof ta.value === "string" ? ta.value.trim() : "";
+    const images = pendingImages.map((item) => item.block);
+    pendingImages = [];
+    renderAttachBar();
+    client.sendPrompt(current || "Посмотри изображение", images);
+    if (ta) setComposerText("");
+  }
+
+  function readImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!IMAGE_TYPES.test(file.type)) {
+        reject(new Error("неподдерживаемый формат (png/jpeg/webp/gif)"));
+        return;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        reject(new Error("файл больше 4 MB"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const value = String(reader.result || "");
+        const comma = value.indexOf(",");
+        if (comma < 0) {
+          reject(new Error("не удалось прочитать изображение"));
+          return;
+        }
+        const data = value.slice(comma + 1);
+        const mime = value.slice(5, comma).split(";")[0] || file.type || "image/png";
+        resolve({ name: file.name || "image", block: { type: "image", data, mimeType: mime } });
+      };
+      reader.onerror = () => reject(new Error("не удалось прочитать изображение"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function onImagesPicked(event) {
+    const input = event.currentTarget;
+    const files = [...input.files];
+    input.value = "";
+    for (const file of files) {
+      try {
+        const item = await readImage(file);
+        const total = pendingImages.reduce((sum, entry) => sum + entry.block.data.length, 0) + item.block.data.length;
+        if (total > MAX_IMAGE_TOTAL_BYTES) throw new Error("суммарный размер изображений больше 6 MB");
+        pendingImages.push(item);
+      } catch (err) {
+        showUploadStatus(
+          "Не удалось добавить " + (file.name || "изображение") + ": " + (err instanceof Error ? err.message : String(err)),
+          true,
+        );
+      }
+    }
+    renderAttachBar();
+  }
+
+  async function onFilesPicked(event) {
+    const input = event.currentTarget;
+    const files = [...input.files];
+    input.value = "";
+    if (files.length === 0) return;
+    showUploadStatus("Загружаю файлы...", false);
+    const uploaded = [];
+    for (const file of files) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        showUploadStatus("Файл " + file.name + " больше 25 MB", true);
+        continue;
+      }
+      try {
+        const response = await fetch("/hub/api/upload?room=" + encodeURIComponent(room), {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            "content-type": "application/octet-stream",
+            "x-file-name": encodeURIComponent(file.name),
+          },
+          body: file,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || data.error || String(response.status));
+        if (typeof data.path !== "string") throw new Error("bad upload response");
+        uploaded.push(data);
+      } catch (err) {
+        showUploadStatus(
+          "Не удалось загрузить " + file.name + ": " + (err instanceof Error ? err.message : String(err)),
+          true,
+        );
+      }
+    }
+    if (uploaded.length > 0) {
+      appendComposerLines(uploaded.map((item) => "Загрузил файл " + item.path));
+      showUploadStatus(uploaded.length === 1 ? "Файл загружен в ./files/" : "Файлы загружены в ./files/", false);
+    }
+  }
+
+  function ensureUploadUi() {
+    let imageInput = document.getElementById("hub-image-input");
+    if (!imageInput) {
+      imageInput = document.createElement("input");
+      imageInput.id = "hub-image-input";
+      imageInput.type = "file";
+      imageInput.accept = "image/png,image/jpeg,image/webp,image/gif";
+      imageInput.multiple = true;
+      imageInput.style.display = "none";
+      imageInput.addEventListener("change", onImagesPicked);
+      document.body.append(imageInput);
+    }
+    let fileInput = document.getElementById("hub-file-input");
+    if (!fileInput) {
+      fileInput = document.createElement("input");
+      fileInput.id = "hub-file-input";
+      fileInput.type = "file";
+      fileInput.multiple = true;
+      fileInput.style.display = "none";
+      fileInput.addEventListener("change", onFilesPicked);
+      document.body.append(fileInput);
+    }
+    const actions = document.querySelector(".sh-composer-actions");
+    if (!actions) return;
+    const ta = document.querySelector(".sh-composer-input");
+    const disabled = !ta || ta.disabled;
+    const addButton = (id, label, title, input) => {
+      let button = document.getElementById(id);
+      if (!button) {
+        button = document.createElement("button");
+        button.id = id;
+        button.type = "button";
+        button.className = "sh-btn";
+        button.textContent = label;
+        button.title = title;
+        button.setAttribute("aria-label", title);
+        button.addEventListener("click", () => {
+          if (!button.disabled) input.click();
+        });
+      }
+      if (!actions.contains(button)) actions.append(button);
+      button.disabled = disabled;
+    };
+    addButton("hub-image-btn", "🖼", "Прикрепить изображение (нативно)", imageInput);
+    addButton("hub-file-btn", "📎", "Загрузить файл в ./files/", fileInput);
+    hookClient();
+    if (pendingImages.length > 0) renderAttachBar();
+  }
+
   function ensureHeader() {
     ensureCostChip();
+    ensureUploadUi();
     if (!hubOk) return;
     const titleNode = document.querySelector(".sh-title");
     if (!titleNode) return;

@@ -20,6 +20,10 @@ asked by `collab-hub`.
   Continue/New Session follow `~/.omp/agent/config.yml`.
 - New folders are allowed only under `/home/omp/repos`; new sessions are also
   allowed in projects that already have session history.
+- `op: "upload"` validates the session UUID and cwd (matches the session header
+  when a JSONL exists), sanitizes the file name, creates `<cwd>/files/`, and
+  writes the decoded base64 payload without overwriting existing files
+  (unique `-N` suffix). Used by the guest `📎` button; max 25 MB.
 - `op: "stop"` reads the registry meta for `instanceId`, verifies the pid is an
   `omp` process owned by the current user, sends SIGTERM and waits for exit. It
   does not delete session files; `omp --continue` works afterward.

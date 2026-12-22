@@ -41,6 +41,13 @@ of the old OMP session name, and a `✎` button next to it renames the session
 from inside the chat via `POST /hub/api/alias-room` (empty value restores the
 OMP name). Renames made in the hub are picked up within one 5s poll.
 
+The guest composer has two upload buttons. `🖼` attaches png/jpeg/webp/gif images
+natively through OMP's collab `prompt.images` field (<=4 MB each, <=6 MB total)
+and sends them with the next prompt. `📎` uploads any file (<=25 MB) to
+`./files/` in the session's working directory via `POST /hub/api/upload?room=…`
+(hub SSO required) and inserts `Загрузил файл ./files/<name>` into the composer
+for you to add your question; the agent then reads it from the repo.
+
 Starting or continuing a session opens it in a new tab/window; the hub page
 stays open. The launcher is asked over
 `/home/omp/.omp/run/collab-launcher.sock`; omp runs in tmux, so it survives the

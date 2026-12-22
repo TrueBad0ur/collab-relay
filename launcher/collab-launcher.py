@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Local launcher for omp sessions, used by collab-hub over a Unix socket."""
+import base64
 import fcntl
 import json
 import os
@@ -29,6 +30,8 @@ UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SESSION_SUFFIX_RE = re.compile(r"_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$")
 THINKING_LEVELS = {"off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"}
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_REQUEST_BYTES = 48 * 1024 * 1024
 
 
 class LauncherError(Exception):
@@ -495,9 +498,74 @@ def delete_session(req):
     return {"ok": True, "sessionId": session_id}
 
 
+def upload_file(req):
+    if req.get("op") != "upload":
+        raise LauncherError("unsupported request")
+    session_id = req.get("sessionId")
+    if not isinstance(session_id, str) or not UUID_RE.match(session_id):
+        raise LauncherError("invalid session id")
+    cwd = req.get("cwd")
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        raise LauncherError("invalid session cwd")
+    name = req.get("name")
+    data = req.get("data")
+    if not isinstance(name, str) or not isinstance(data, str):
+        raise LauncherError("invalid upload")
+    files = find_session_files(session_id)
+    if files:
+        actual = read_session_cwd(files[0])
+        if actual and os.path.realpath(actual) != os.path.realpath(cwd):
+            raise LauncherError("session cwd mismatch")
+    raw_name = os.path.basename(name.replace("\\", "/")).strip()
+    raw_name = "".join(ch for ch in raw_name if ord(ch) >= 32 and ord(ch) != 127)
+    if not raw_name or raw_name in (".", ".."):
+        raw_name = "file"
+    if len(raw_name) > 180:
+        raw_name = raw_name[:180]
+    try:
+        payload = base64.b64decode(data, validate=True)
+    except Exception:
+        raise LauncherError("invalid file data")
+    if len(payload) > MAX_UPLOAD_BYTES:
+        raise LauncherError("file too large")
+    files_dir = os.path.join(cwd, "files")
+    try:
+        os.makedirs(files_dir, exist_ok=True)
+    except OSError as exc:
+        raise LauncherError(f"cannot create files dir: {exc.strerror or exc}")
+    if not os.path.isdir(files_dir):
+        raise LauncherError("files path is not a directory")
+    stem, ext = os.path.splitext(raw_name)
+    fd = None
+    final_name = None
+    for index in range(10000):
+        candidate = raw_name if index == 0 else f"{stem}-{index}{ext}"
+        path = os.path.join(files_dir, candidate)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            final_name = candidate
+            break
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            raise LauncherError(f"cannot write file: {exc.strerror or exc}")
+    if fd is None or final_name is None:
+        raise LauncherError("cannot choose file name")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload)
+    except OSError as exc:
+        try:
+            os.remove(os.path.join(files_dir, final_name))
+        except OSError:
+            pass
+        raise LauncherError(f"cannot write file: {exc.strerror or exc}")
+    return {"ok": True, "name": final_name, "path": "./files/" + final_name, "size": len(payload)}
+
+
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        line = self.rfile.readline(65536)
+        line = self.rfile.readline(MAX_REQUEST_BYTES)
         if not line or not line.endswith(b"\n"):
             return
         try:
@@ -506,6 +574,8 @@ class Handler(socketserver.StreamRequestHandler):
                 resp = stop_session(req)
             elif isinstance(req, dict) and req.get("op") == "delete":
                 resp = delete_session(req)
+            elif isinstance(req, dict) and req.get("op") == "upload":
+                resp = upload_file(req)
             else:
                 resp = start_session(req)
         except LauncherError as exc:
