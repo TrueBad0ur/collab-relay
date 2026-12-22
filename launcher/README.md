@@ -1,7 +1,7 @@
 # collab launcher
 
-Host-side helper started as the `ai` user. It listens on
-`/home/omp/.omp/run/collab-launcher.sock` and starts `omp` sessions in tmux when
+Host-side helper started as the host user that runs omp. It listens on
+`~/.omp/run/collab-launcher.sock` and starts `omp` sessions in tmux when
 asked by `collab-hub`.
 
 - `omp --session-id=<new-uuid>` (with tmux `-c <cwd>`) for a fresh session.
@@ -18,7 +18,7 @@ asked by `collab-hub`.
   otherwise restores a resumed session's saved `thinking_level_change` (often
   `high`) and ignores `defaultThinkingLevel`; the explicit flag makes
   Continue/New Session follow `~/.omp/agent/config.yml`.
-- New folders are allowed only under `/home/omp/repos`; new sessions are also
+- New folders are allowed only under `~/repos`; new sessions are also
   allowed in projects that already have session history.
 - `op: "upload"` validates the session UUID and cwd (matches the session header
   when a JSONL exists), sanitizes the file name, creates `<cwd>/files/`, and
@@ -46,5 +46,5 @@ tmux survives. Never stop the cron service or kill the tmux server for a reload.
 
 ```bash
 crontab -l | grep -q collab-launcher || \
-  (crontab -l; cat /home/omp/collab-relay/launcher/crontab.example) | crontab -
+  (crontab -l; cat ~/collab-relay/launcher/crontab.example) | crontab -
 ```

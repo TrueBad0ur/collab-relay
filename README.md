@@ -3,6 +3,14 @@
 Self-hosted OMP Collab: the WebSocket relay and the phone-friendly session hub live
 in this one repository and run as two services from one compose file.
 
+## Screenshots
+
+Demo data only — no personal sessions or projects.
+
+![Active sessions](docs/screenshots/active.png)
+
+![Projects](docs/screenshots/projects.png)
+
 ## Layout
 
 | Path | What |
@@ -55,7 +63,7 @@ reads it from the repo.
 
 Starting or continuing a session opens it in a new tab/window; the hub page
 stays open. The launcher is asked over
-`/home/omp/.omp/run/collab-launcher.sock`; omp runs in tmux, so it survives the
+`~/.omp/run/collab-launcher.sock`; omp runs in tmux, so it survives the
 hub page and can be attached with `tmux attach -t collab-<prefix>`. If the
 browser blocks the popup, the hub stays on its page and shows an
 "Open session" link that opens the same fragment URL in a new tab.
@@ -81,16 +89,16 @@ restarts it and tmux survives.
 ## Run
 
 ```bash
-cd /home/omp/collab-relay
+cd collab-relay
 cp .env.example .env          # HUB_GATEWAY_TOKEN, ALLOWED_EMAILS
 docker compose up -d --build
 curl -s http://127.0.0.1:7466/healthz  # ok
 curl -s http://127.0.0.1:7467/healthz  # ok
 ```
 
-| Service | LAN port | reverse proxy |
+| Service | Local port | Public endpoint |
 |---|---|---|
-| `collab-relay` | `7466` | `relay.example.com` (id 16, ws) |
+| `collab-relay` | `7466` | `wss://relay.example.com` (WebSocket) |
 | `collab-hub` | `7467` | `https://relay.example.com/hub/` (auth) |
 
 Both containers run as uid 1000, read-only rootfs, `cap_drop: ALL`,
@@ -100,13 +108,13 @@ Both containers run as uid 1000, read-only rootfs, `cap_drop: ALL`,
 
 The hub returns control/view links as **fragment URLs** of the web client:
 `https://relay.example.com/#<link>`. The room key therefore never appears in
-the HTTP request path of the relay or reverse proxy; it remains in browser history only.
-Raw `omp collab link` output is not rewritten outside the hub.
+the HTTP request path of the relay or reverse proxy; it remains in browser
+history only. Raw `omp collab link` output is not rewritten outside the hub.
 
 ## Auth
 
-`/hub/` is behind reverse proxy `auth_request` -> the shared `auth-gateway` (Google
-allowlist). reverse proxy injects `X-Auth-Request-Email` and `X-Collab-Hub-Token`; the hub
-checks both. Direct access to `:7467` without the gateway token gets `403`.
-The relay itself is the public transport for room links; rooms are capability
-based and payloads are end-to-end encrypted.
+`/hub/` is behind a reverse proxy `auth_request` -> an auth gateway (Google
+allowlist). The proxy injects `X-Auth-Request-Email` and `X-Collab-Hub-Token`;
+the hub checks both. Direct access to `:7467` without the gateway token gets
+`403`. The relay itself is the public transport for room links; rooms are
+capability based and payloads are end-to-end encrypted.

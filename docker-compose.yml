@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     ports:
-      - "127.0.0.1:7466:7466"
+      - "${BIND_IP:-127.0.0.1}:7466:7466"
     environment:
       PORT: "7466"
       DIST_DIR: /app/dist
@@ -41,26 +41,26 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     ports:
-      - "127.0.0.1:7467:7467"
+      - "${BIND_IP:-127.0.0.1}:7467:7467"
     environment:
       PORT: "7467"
       BIND: "0.0.0.0"
       HOME: /tmp
-      OMP_HOME: /home/omp
-      OMP_REGISTRY_DIR: /home/omp/.omp/run/collab-hosts
-      OMP_SESSIONS_DIR: /home/omp/.omp/agent/sessions
+      OMP_HOME: ${OMP_HOME:-/home/omp}
+      OMP_REGISTRY_DIR: ${OMP_HOME:-/home/omp}/.omp/run/collab-hosts
+      OMP_SESSIONS_DIR: ${OMP_HOME:-/home/omp}/.omp/agent/sessions
       ALIASES_FILE: /data/aliases.json
-      REPOS_DIR: /home/omp/repos
-      LAUNCHER_SOCKET: /home/omp/.omp/run/collab-launcher.sock
+      REPOS_DIR: ${OMP_HOME:-/home/omp}/repos
+      LAUNCHER_SOCKET: ${OMP_HOME:-/home/omp}/.omp/run/collab-launcher.sock
       HUB_GATEWAY_TOKEN: ${HUB_GATEWAY_TOKEN:?set HUB_GATEWAY_TOKEN in .env}
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:?set ALLOWED_EMAILS in .env}
       ALLOWED_LINK_HOSTS: ${ALLOWED_LINK_HOSTS:-relay.example.com}
       REGISTRY_TIMEOUT_MS: "1500"
       SNAPSHOT_CACHE_MS: "750"
     volumes:
-      - /home/omp/.omp/run:/home/omp/.omp/run:ro
-      - /home/omp/.omp/agent/sessions:/home/omp/.omp/agent/sessions:ro
-      - /home/omp/repos:/home/omp/repos:ro
+      - ${OMP_HOME:-/home/omp}/.omp/run:${OMP_HOME:-/home/omp}/.omp/run:ro
+      - ${OMP_HOME:-/home/omp}/.omp/agent/sessions:${OMP_HOME:-/home/omp}/.omp/agent/sessions:ro
+      - ${OMP_HOME:-/home/omp}/repos:${OMP_HOME:-/home/omp}/repos:ro
       - ./data:/data
     read_only: true
     tmpfs:

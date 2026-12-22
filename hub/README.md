@@ -1,10 +1,11 @@
 # collab-hub
 
-Dashboard for active omp Collab sessions on `host`. It lists sessions and, on
+Dashboard for active omp Collab sessions. It lists sessions and, on
 click, generates a fresh relay link (control or view). It does not cache links
 or write them to logs.
 
-URL: `https://relay.example.com/hub/` (behind auth-gateway; see reverse proxy).
+URL: `https://relay.example.com/hub/` (behind a reverse proxy with auth; see
+Authorization).
 The UI defaults to English; the top-right `RU`/`EN` button switches to Russian
 and back (`localStorage["hub-lang"]`). Session names and transcripts are not
 translated. The guest overlay follows the same setting.
@@ -27,7 +28,7 @@ reads already published hosts.
 
 The container runs as uid 1000 and mounts `~/.omp/run` and
 `~/.omp/agent/sessions` read-only at the same absolute path
-(`/home/omp/.omp/run`), because the socket in the metadata is an absolute path.
+(`$OMP_HOME/.omp/run`), because the socket in the metadata is an absolute path.
 
 The "last response" time is read from the tail of the session JSONL
 (`~/.omp/agent/sessions/<cwd>/<timestamp>_<sessionId>.jsonl`), which is also
@@ -127,35 +128,34 @@ deletes the JSONL, the artifact directory with the same basename, lock files,
 
 ## Authorization
 
-reverse proxy (`relay.example.com`) routes `/hub/` to this service and
-performs `auth_request` against the shared `auth-gateway` of the auth stack
-(`127.0.0.1:8080`). The auth stack has an override: port 8080 on LAN and an
-`authenticated-emails-file` allowlist (`EMAIL_DOMAINS` disabled — otherwise
-`*` would bypass the file). reverse proxy adds these headers:
+A reverse proxy routes `/hub/` to this service and performs `auth_request`
+against an auth gateway (Google/OIDC). The gateway adds these headers:
 
 - `X-Auth-Request-Email` — email from the Google session;
 - `X-Collab-Hub-Token` — shared gateway token (from `.env`).
 
 The hub accepts a request only if both headers are valid and the email is in
-`ALLOWED_EMAILS`. Direct access to `127.0.0.1:7467` without the gateway token
-gets `403`. `/healthz` is open for healthchecks.
+`ALLOWED_EMAILS`. Direct access to `:7467` without the gateway token gets
+`403`. `/healthz` is open for healthchecks.
 
 ## Run
 
 ```bash
-cd /home/omp/collab-relay
+cd collab-relay
 cp .env.example .env      # HUB_GATEWAY_TOKEN, ALLOWED_EMAILS
 docker compose up -d --build hub
 curl -s http://127.0.0.1:7467/healthz   # ok
 ```
 
-The port listens only on `127.0.0.1:7467`; there is no public access.
+The port listens on `BIND_IP` (default `127.0.0.1`); there is no public access.
 
 ## Env
 
 | Variable | Purpose |
 |---|---|
-| `HUB_GATEWAY_TOKEN` | required; reverse proxy adds it to every request |
+| `BIND_IP` | host interface for published ports (default `127.0.0.1`) |
+| `OMP_HOME` | home directory containing `.omp` and `repos` (default `/home/omp`) |
+| `HUB_GATEWAY_TOKEN` | required; the reverse proxy adds it to every request |
 | `ALLOWED_EMAILS` | required comma-separated list of emails |
 | `ALLOWED_LINK_HOSTS` | hostnames allowed in returned links (`relay.example.com`) |
 | `OMP_REGISTRY_DIR` | registry directory (default `~/.omp/run/collab-hosts`) |

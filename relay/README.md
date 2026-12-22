@@ -3,8 +3,8 @@
 Self-hosted relay for OMP Collab (`wss://relay.example.com`), plus the static browser
 guest client (`collab-web`) served from the same origin.
 
-Moved on 2026-12-11 from the reverse proxy host (`127.0.0.1`, `/home/omp/collab-relay`). It now
-lives here on `host` (`127.0.0.1`); only reverse proxy itself remains on the reverse proxy host.
+The relay is designed to sit behind a TLS-terminating reverse proxy; it does not
+contain deployment-specific hostnames or addresses.
 
 ## What it is
 
@@ -41,24 +41,22 @@ English), set by the hub's top-right `RU`/`EN` toggle; transcripts are never tra
 ## Run
 
 ```bash
-cd /home/omp/collab-relay
+cd collab-relay
 docker compose up -d --build relay
 curl -s http://127.0.0.1:7466/healthz   # ok
 ```
 
-The port is published only on the LAN address `127.0.0.1:7466`; it is not exposed
-publicly. TLS and public access are through reverse proxy.
+The port is published on `BIND_IP` (default `127.0.0.1`); it is not exposed
+publicly. TLS and public access are through a reverse proxy.
 
-## Routing (reverse proxy, `127.0.0.1`)
+## Reverse proxy (example)
 
 | Field | Value |
 |---|---|
-| Proxy host | `relay.example.com` (id 16) |
+| Public host | `relay.example.com` |
 | Forward host | `127.0.0.1` |
 | Forward port | `7466` |
-| Websockets | enabled (verified: `101 Switching Protocols`) |
-
-reverse proxy holds nothing else: no container, no sources.
+| WebSockets | enabled (expect `101 Switching Protocols`) |
 
 ## Client config (omp)
 
