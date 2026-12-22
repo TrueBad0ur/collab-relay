@@ -1,134 +1,143 @@
 # collab-hub
 
-Дашборд активных omp Collab-сессий на `host`. Отдаёт список сессий и по клику
-генерирует свежую ссылку на relay (control или view). Сам ссылки не кэширует и не
-пишет их в логи.
+Dashboard for active omp Collab sessions on `host`. It lists sessions and, on
+click, generates a fresh relay link (control or view). It does not cache links
+or write them to logs.
 
-URL: `https://relay.example.com/hub/` (за auth-gateway, см. reverse proxy).
+URL: `https://relay.example.com/hub/` (behind auth-gateway; see reverse proxy).
 
-## Как читает сессии
+## How it reads sessions
 
-`~/.omp/run/collab-hosts/*.json` — meta каждого интерактивного `omp`, который
-запустил collab-хост (`collab.autoStart=control|view` или `/collab`). В meta лежит
-путь к Unix-сокету и токен. Hub подключается к сокету и говорит:
+`~/.omp/run/collab-hosts/*.json` is the metadata for every interactive `omp`
+that started a collab host (`collab.autoStart=control|view` or `/collab`). The
+metadata contains the Unix socket path and token. The hub connects to the socket
+and sends:
 
 ```json
 {"v":1,"token":"...","op":"snapshot"}
 {"v":1,"token":"...","op":"link","access":"control","generation":7}
 ```
 
-Ответ — одна JSON-строка. Протокол omp `v=1`, версия omp сейчас 19.4.11. Hub не
-создаёт сессии и не запускает агентов: он только читает уже опубликованные.
+The response is one JSON line. The omp protocol is `v=1`; omp version is
+currently 19.4.11. The hub does not create sessions or start agents: it only
+reads already published hosts.
 
-Контейнер работает от uid 1000 и монтирует `~/.omp/run` и `~/.omp/agent/sessions` только на чтение в тот же
-абсолютный путь (`/home/omp/.omp/run`), потому что сокет в meta указан абсолютным
-путём.
+The container runs as uid 1000 and mounts `~/.omp/run` and
+`~/.omp/agent/sessions` read-only at the same absolute path
+(`/home/omp/.omp/run`), because the socket in the metadata is an absolute path.
 
-Время «последний ответ» hub берёт из хвоста JSONL сессии
-(`~/.omp/agent/sessions/<cwd>/<timestamp>_<sessionId>.jsonl`), который тоже
-монтируется только на чтение. Ищется последняя запись `message` с
-`role=assistant`; если файла нет - показывается время старта хоста.
+The "last response" time is read from the tail of the session JSONL
+(`~/.omp/agent/sessions/<cwd>/<timestamp>_<sessionId>.jsonl`), which is also
+mounted read-only. It looks for the last `message` entry with
+`role=assistant`; if there is no file, it shows the host start time.
 
-## Маршруты
+## Routes
 
-| Путь | Что |
+| Path | Purpose |
 |---|---|
-| `GET /` | HTML-список |
-| `GET /api/hosts` | JSON со статусами, без ссылок |
-| `GET /api/catalog` | Проекты + исторические сессии + активные instance |
-| `GET /api/cost?room=<roomId>` | Трата сессии в USD для room (только с hub-авторизацией); `{ok,cost,tokens,updatedAt}` |
-| `POST /api/start` | `{cwd}`, `{cwd,resume}`, `{create}` или `{temp:true}` → запуск omp, ждёт хост, отдаёт fragment URL |
-| `POST /api/stop` | `{instanceId}` → SIGTERM OMP-процессу по pid из реестра; сессия не удаляется |
-| `POST /api/delete` | `{sessionId, cwd?}` → удалить JSONL, артефакты, locks, строки `history.db`, hub alias; активная → 409 |
-| `POST /api/upload?room=<roomId>` | raw body файла, `X-File-Name: <urlencoded>`; пишет в `<cwd сессии>/files/` через launcher (<=25 MB); возвращает `{ok,name,path,size}` |
-| `GET /open/<instanceId>/control\|view` | 302 на свежую ссылку (web-client fragment URL) |
-| `POST /api/link` | JSON `{instanceId, access}` → `{url}` (fragment URL, key не в path) |
-| `POST /api/alias` | JSON `{instanceId, sessionId?, alias}` → переименовать/сбросить имя |
-| `POST /api/alias-room` | JSON `{room, alias}` → то же по room id (для кнопки ✎ внутри web-сессии) |
+| `GET /` | HTML session list |
+| `GET /api/hosts` | JSON with statuses, without links |
+| `GET /api/catalog` | Projects + historical sessions + active instances |
+| `GET /api/cost?room=<roomId>` | Session spend in USD for a room (hub auth required); `{ok,cost,tokens,updatedAt}` |
+| `POST /api/start` | `{cwd}`, `{cwd,resume}`, `{create}` or `{temp:true}` → start omp, wait for the host, return the fragment URL |
+| `POST /api/stop` | `{instanceId}` → SIGTERM the OMP process using the pid from the registry; the session is not deleted |
+| `POST /api/delete` | `{sessionId, cwd?}` → delete JSONL, artifacts, locks, `history.db` rows, hub alias; active → 409 |
+| `POST /api/upload?room=<roomId>` | Raw file body, `X-File-Name: <urlencoded>`; writes to `<session cwd>/files/` via the launcher (<=25 MB); returns `{ok,name,path,size}` |
+| `GET /open/<instanceId>/control\|view` | 302 to a fresh link (web-client fragment URL) |
+| `POST /api/link` | JSON `{instanceId, access}` → `{url}` (fragment URL, key not in the path) |
+| `POST /api/alias` | JSON `{instanceId, sessionId?, alias}` → rename/reset the name |
+| `POST /api/alias-room` | JSON `{room, alias}` → same, by room id (for the `✎` button inside the web session) |
 | `GET /healthz` | `ok` |
 
-`GET /api/hosts` отдаёт `alias` и `lastResponseAt` вместе с метаданными.
-`GET /api/cost` также возвращает `alias` этой сессии; overlay на guest-странице
-подставляет его в `.sh-title` и `document.title`, а кнопка `✎` рядом с именем
-вызывает `/api/alias-room`. Всё это требует hub SSO; без него alias не
-показывается и не меняется.
+`GET /api/hosts` returns `alias` and `lastResponseAt` together with the
+metadata. `GET /api/cost` also returns the session's `alias`; the guest-page
+overlay puts it into `.sh-title` and `document.title`, and the `✎` button next
+to the name calls `/api/alias-room`. All of this requires hub SSO; without it
+the alias is neither shown nor changed.
 
-`GET /api/cost` сопоставляет room id с сессией: hub запоминает `roomId -> sessionId`
-при каждой выдаче ссылки (`/open`, `/api/start`, `/api/link`), а для старой ссылки
-один раз лениво находит комнату через активные хосты (room id стабилен на время
-жизни хоста). Трата считается по JSONL сессии и всем вложенным `*.jsonl` её каталога
-артефактов (сабагенты): суммы `usage.cost.total` у `message`/assistant и
-`model_usage` (совпадает с `$` в статусной строке OMP TUI), каждый файл
-кэшируется по size/mtime. Без SSO-куки hub endpoint отвечает 403; web-клиент relay
-тогда просто не показывает чип.
-## Имена сессий
+`GET /api/cost` maps a room id to a session: the hub remembers
+`roomId -> sessionId` whenever it issues a link (`/open`, `/api/start`,
+`/api/link`), and for an old link it lazily resolves the room through active
+hosts once (the room id is stable for the lifetime of the host). Spend is
+computed from the session JSONL and every nested `*.jsonl` in its artifact
+directory (subagents): sums of `usage.cost.total` in `message`/assistant and
+`model_usage` entries (matching the `$` in the OMP TUI status line); each file
+is cached by size/mtime. Without the SSO cookie the hub endpoint returns 403;
+the relay web client then simply hides the chip.
 
-Кнопка `✎` у названия сохраняет пользовательское имя в `data/aliases.json`
-(корень репозитория; монтируется в `/data`, `read_only` rootfs не мешает). Ключ - `sessionId`
-(fallback `instanceId`), поэтому имя переживает перезапуск hub и resume той же
-omp-сессии. Пустое имя возвращает автоназвание из omp. Это только отображение в
-hub: `sessionName` в самом omp не меняется.
+## Session names
 
-## Запуск сессий
+The `✎` button next to the title stores the custom name in
+`data/aliases.json` (repository root; mounted at `/data`, so the read-only root
+filesystem is not an obstacle). The key is `sessionId` (fallback `instanceId`),
+so the name survives a hub restart and a resume of the same omp session. An
+empty name restores the automatic name from omp. This is only the hub
+display: `sessionName` inside omp itself is not changed.
 
-`GET /api/catalog` собирает исторические сессии из первого `title`/`session`
-JSONL-заголовка (`cwd`, время) и каталоги `~/repos`; активные хосты добавляются
-по `sessionId`. UI-вкладка «Проекты» - master-detail: слева список проектов
-(на телефоне горизонтальная лента), справа сессии выбранного проекта;
-«Продолжить» запускает `omp --resume=<sessionId>`, «Новая сессия» —
-`omp --session-id=<uuid>`. Кнопка «Временная сессия (/tmp)» сразу создаёт
-сессию с cwd `/tmp`; она остаётся в проекте `/tmp` и продолжается как любая
-другая. Новую папку можно создать только в `~/repos`.
+## Starting sessions
 
-Сам `omp` стартует не в контейнере, а host-сервисом `launcher/` (uid 1000) по
-Unix-сокету `~/.omp/run/collab-launcher.sock`; контейнер видит его через
-read-only mount `~/.omp/run`. Launcher запускает `omp` в tmux-сессии
-`collab-<id-prefix>` и проверяет, что процесс не умер на старте. `POST /api/start`
-ждёт появления хоста (по `sessionId`) до 25 секунд, затем генерирует свежую
-fragment-ссылку. UI открывает её в новой вкладке (окно создаётся синхронно в
-обработчике клика, до fetch); текущая страница hub остаётся. Если popup
-заблокирован, страница показывает ссылку «Открыть сессию» (`/open/...`, тоже
-`target="_blank"`).
+`GET /api/catalog` collects historical sessions from the first `title`/`session`
+JSONL header (`cwd`, time) and the `~/repos` directories; active hosts are added
+by `sessionId`. The **Проекты** tab is master-detail: a project list on the
+left (a horizontal strip on phones) and the selected project's sessions on the
+right; **Продолжить** starts `omp --resume=<sessionId>`, **Новая сессия** starts
+`omp --session-id=<uuid>`. The **Временная сессия (/tmp)** button immediately
+creates a session with cwd `/tmp`; it stays in the `/tmp` project and can be
+continued like any other. New folders can only be created under `~/repos`.
 
-Launcher передаёт `--thinking=<defaultThinkingLevel>` из эффективного
-`omp config get defaultThinkingLevel --json` для new и resume: OMP при resume
-иначе восстанавливает сохранённый в сессии `high` и не применяет
-`defaultThinkingLevel`. В TUI `auto` показывается иконкой (`⟳`), а web-guest
-показывает разрешённый уровень (`thinking → high`); это не значит, что config
-не прочитан. Уже запущенный OMP config не перечитывает — для него «Стоп» ->
-«Продолжить».
+`omp` itself is not started in the container; it is started by the host
+service `launcher/` (uid 1000) over the Unix socket
+`~/.omp/run/collab-launcher.sock`; the container sees it through the read-only
+`~/.omp/run` mount. The launcher starts `omp` in a tmux session
+`collab-<id-prefix>` and verifies that the process did not die during startup.
+`POST /api/start` waits up to 25 seconds for the host to appear (by
+`sessionId`), then generates a fresh fragment link. The UI opens it in a new
+tab (the window is created synchronously in the click handler, before the
+fetch); the current hub page stays open. If the popup is blocked, the page
+shows the **Открыть сессию** link (`/open/...`, also `target="_blank"`).
 
-Кнопка **«Стоп»** (в активных и в активных строках «Проектов») вызывает
-`POST /api/stop`: launcher проверяет pid из registry (`omp`-процесс, uid 1000) и
-шлёт только SIGTERM, без SIGKILL и без удаления файлов. Сессия остаётся в
-истории; после остановки в папке можно выполнить `omp --continue` (или
-`omp --resume=<id>`) и продолжить её. Пока OMP-сессия жива, она держит
-session-lock (`session is currently in use`); поэтому перед запуском второго
-OMP в консоли её нужно закрыть кнопкой «Стоп» (или подключиться к tmux
-`tmux attach -t collab-<prefix>` для hub-запущенной).
+The launcher passes `--thinking=<defaultThinkingLevel>` from the effective
+`omp config get defaultThinkingLevel --json` for both new and resumed
+sessions: on resume OMP otherwise restores the saved `high` in the session and
+does not apply `defaultThinkingLevel`. In the TUI, `auto` is shown with an icon
+(`⟳`), while the web guest shows the resolved level (`thinking → high`); that
+does not mean the config was not read. A running OMP does not reread config —
+use **Стоп** -> **Продолжить** for it.
 
-Неактивную сессию можно удалить кнопкой **«Удалить»** (два нажатия: `Удалить`
--> `Точно?`): `POST /api/delete` просит launcher проверить отсутствие активной
-сессии (registry + POSIX-lock `session-owners/<id>.lock`), затем удаляет JSONL,
-каталог артефактов с тем же basename, lock-файлы, строки `history.db`
-(`history`, `session_titles`, `session_recaps`, `composer_prediction_*`) и alias
-в hub. Активная сессия отклоняется с 409 - сначала «Стоп».
+The **Стоп** button (in the active list and in active rows of **Проекты**)
+calls `POST /api/stop`: the launcher verifies the pid from the registry (an
+`omp` process, uid 1000) and sends only SIGTERM, without SIGKILL and without
+deleting files. The session remains in history; after stopping, you can run
+`omp --continue` (or `omp --resume=<id>`) in the folder and continue it. While
+an OMP session is alive it holds the session lock (`session is currently in
+use`); therefore before starting a second OMP in the console, close it with
+**Стоп** (or attach to tmux with `tmux attach -t collab-<prefix>` for a
+hub-started session).
 
-## Авторизация
+An inactive session can be deleted with the **Удалить** button (two clicks:
+`Удалить` -> `Точно?`): `POST /api/delete` asks the launcher to verify that no
+session is active (registry + POSIX lock `session-owners/<id>.lock`), then
+deletes the JSONL, the artifact directory with the same basename, lock files,
+`history.db` rows (`history`, `session_titles`, `session_recaps`,
+`composer_prediction_*`) and the hub alias. An active session is rejected with
+409 — use **Стоп** first.
 
-reverse proxy (`relay.example.com`) отдаёт `/hub/` этому сервису и делает `auth_request`
-к общему `auth-gateway` music-стека (`127.0.0.1:8080`). В music-стек добавлен override:
-порт 8080 на LAN и `authenticated-emails-file` с allowlist (`EMAIL_DOMAINS` отключён — иначе
-`*` обходил бы файл). reverse proxy добавляет заголовки:
+## Authorization
 
-- `X-Auth-Request-Email` — email из сессии Google;
-- `X-Collab-Hub-Token` — общий gateway-токен (из `.env`).
+reverse proxy (`relay.example.com`) routes `/hub/` to this service and
+performs `auth_request` against the shared `auth-gateway` of the auth stack
+(`127.0.0.1:8080`). The auth stack has an override: port 8080 on LAN and an
+`authenticated-emails-file` allowlist (`EMAIL_DOMAINS` disabled — otherwise
+`*` would bypass the file). reverse proxy adds these headers:
 
-Hub принимает запрос только если оба заголовка валидны и email в `ALLOWED_EMAILS`.
-Прямой доступ на `127.0.0.1:7467` без gateway-токена получает `403`.
-`/healthz` открыт для healthcheck.
+- `X-Auth-Request-Email` — email from the Google session;
+- `X-Collab-Hub-Token` — shared gateway token (from `.env`).
 
-## Запуск
+The hub accepts a request only if both headers are valid and the email is in
+`ALLOWED_EMAILS`. Direct access to `127.0.0.1:7467` without the gateway token
+gets `403`. `/healthz` is open for healthchecks.
+
+## Run
 
 ```bash
 cd /home/omp/collab-relay
@@ -137,37 +146,38 @@ docker compose up -d --build hub
 curl -s http://127.0.0.1:7467/healthz   # ok
 ```
 
-Порт слушает только `127.0.0.1:7467`, публичного доступа нет.
+The port listens only on `127.0.0.1:7467`; there is no public access.
 
 ## Env
 
-| Переменная | Назначение |
+| Variable | Purpose |
 |---|---|
-| `HUB_GATEWAY_TOKEN` | обязательный; reverse proxy добавляет его в каждый запрос |
-| `ALLOWED_EMAILS` | обязательный список email через запятую |
-| `ALLOWED_LINK_HOSTS` | hostname, который разрешено вернуть в ссылке (`relay.example.com`) |
-| `OMP_REGISTRY_DIR` | каталог реестра (по умолчанию `~/.omp/run/collab-hosts`) |
-| `OMP_SESSIONS_DIR` | каталог JSONL сессий (для `lastResponseAt` и каталога) |
-| `ALIASES_FILE` | JSON с именами (по умолчанию `/data/aliases.json`) |
-| `REPOS_DIR` | каталог новых проектов (по умолчанию `/home/omp/repos`) |
-| `LAUNCHER_SOCKET` | Unix-сокет host-launcher |
-| `START_WAIT_MS` | ожидание появления collab-хоста после старта (25000 ms) |
-| `REGISTRY_TIMEOUT_MS` | таймаут одного сокета (1500 ms) |
-| `SNAPSHOT_CACHE_MS` | кэш списка (750 ms) |
+| `HUB_GATEWAY_TOKEN` | required; reverse proxy adds it to every request |
+| `ALLOWED_EMAILS` | required comma-separated list of emails |
+| `ALLOWED_LINK_HOSTS` | hostnames allowed in returned links (`relay.example.com`) |
+| `OMP_REGISTRY_DIR` | registry directory (default `~/.omp/run/collab-hosts`) |
+| `OMP_SESSIONS_DIR` | session JSONL directory (for `lastResponseAt` and the catalog) |
+| `ALIASES_FILE` | JSON with names (default `/data/aliases.json`) |
+| `REPOS_DIR` | directory for new projects (default `/home/omp/repos`) |
+| `LAUNCHER_SOCKET` | host launcher Unix socket |
+| `START_WAIT_MS` | wait for the collab host to appear after start (25000 ms) |
+| `REGISTRY_TIMEOUT_MS` | timeout for one socket (1500 ms) |
+| `SNAPSHOT_CACHE_MS` | list cache (750 ms) |
 
-## Ограничения
+## Limitations
 
-- Один хост: реестр локальный, сессии других машин не видны.
-- Список — метаданные, не живые транскрипты. Открытие сессии — отдельная вкладка
-  с web-клиентом relay.
-- Control-ссылка — полный доступ к агенту. Hub отдаёт её как fragment URL web-клиента,
-  поэтому ключ не попадает в HTTP path/access-логи reverse proxy/relay; в истории браузера остаётся.
-  Отзыв — завершение сессии или смена поколения.
-- Протокол реестра внутренний (`v=1`); при обновлении omp проверить совместимость.
-- Последний ответ читается из локального JSONL; для сессий без файла показывается
-  время старта. Имя в hub не записывается в omp.
-- Запуск сессий требует host-лаунчер и tmux; после перезагрузки его поднимает
-  cron (`launcher/crontab.example`). Кнопка «Стоп» закрывает OMP-процесс
-  (SIGTERM), не удаляя историю; `omp --continue`/`--resume` после этого работают.
-- Новые папки разрешены только в `~/repos`; новые сессии в других местах — только
-  там, где уже есть история.
+- Single host: the registry is local; sessions on other machines are not visible.
+- The list contains metadata, not live transcripts. Opening a session is a separate
+  tab with the relay web client.
+- A control link gives full access to the agent. The hub returns it as a web-client
+  fragment URL, so the key does not appear in the HTTP path/access logs of reverse proxy/relay;
+  it remains in browser history. Revocation is ending the session or changing the
+  generation.
+- The registry protocol is internal (`v=1`); check compatibility when updating omp.
+- The last response is read from the local JSONL; sessions without a file show the
+  start time. The name in the hub is not written into omp.
+- Starting sessions requires the host launcher and tmux; after a reboot it is started
+  by cron (`launcher/crontab.example`). The **Стоп** button closes the OMP process
+  (SIGTERM) without deleting history; `omp --continue`/`--resume` work afterward.
+- New folders are allowed only under `~/repos`; new sessions elsewhere are allowed only
+  where history already exists.

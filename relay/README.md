@@ -3,43 +3,41 @@
 Self-hosted relay for OMP Collab (`wss://relay.example.com`), plus the static browser
 guest client (`collab-web`) served from the same origin.
 
-Перенесён 2026-12-11 с reverse proxy-хоста (`127.0.0.1`, `/home/omp/collab-relay`). Теперь живёт
-здесь, на `host` (`127.0.0.1`); на reverse proxy остаётся только сам reverse proxy.
+Moved on 2026-12-11 from the reverse proxy host (`127.0.0.1`, `/home/omp/collab-relay`). It now
+lives here on `host` (`127.0.0.1`); only reverse proxy itself remains on the reverse proxy host.
 
-## Что это
+## What it is
 
-Один процесс на Bun:
+One Bun process:
 
-| Путь | Что делает |
+| Path | Purpose |
 |---|---|
-| `GET /r/<roomId>?role=host\|guest` | WebSocket-апгрейд; host/guest одной комнаты |
+| `GET /r/<roomId>?role=host\|guest` | WebSocket upgrade; host/guest of one room |
 | `GET /healthz` | `ok` |
-| `GET /*` | статика из `dist/` с fallback на `index.html` (SPA) |
+| `GET /*` | static files from `dist/` with `index.html` fallback (SPA) |
 
-Маршрутизация кадров: первые 4 байта — peer id (big-endian uint32), `0` = broadcast всем
-гостям. Хост может закрыть комнату (`4009` — второй хост на ту же комнату), при отключении
-хоста гости получают `room-closed` и `4001`.
+Frame routing: the first 4 bytes are the peer id (big-endian uint32), `0` = broadcast to
+all guests. The host can close the room (`4009` — a second host for the same room); when the
+host disconnects, guests receive `room-closed` and `4001`.
 
-`dist/` — собранный `packages/collab-web` из omp (`bun run build`), 10 файлов, ~760 KB,
-плюс локальный `dist/hub-cost.js` (подключён в `index.html`).
+`dist/` is the built `packages/collab-web` from omp (`bun run build`), 10 files, ~760 KB,
+plus the local `dist/hub-cost.js` (loaded from `index.html`).
 
-Скрипт `hub-cost.js` добавляет в шапку web-клиента чип `$…` с тратой сессии
-(включая сабагентов) и
-подставляет hub-alias в заголовок (`✎` рядом - переименование через
-`/hub/api/alias-room`):
-он берёт room id из fragment/path, запрашивает `GET /hub/api/cost?room=<roomId>`
-(тот же origin, куки hub SSO) и раз в 5 секунд обновляет значение. На телефоне
-чип закреплён под шапкой, на десктопе - в `.sh-header-right`. Если вкладка
-открыта без логина в hub, запрос получает 403 и чип не показывается. Ключ
-комнаты никуда не отправляется.
+The `hub-cost.js` script adds a `$…` session-spend chip to the web-client header
+(including subagents) and substitutes the hub alias into the title (the adjacent `✎`
+renames via `/hub/api/alias-room`). It takes the room id from the fragment/path, requests
+`GET /hub/api/cost?room=<roomId>` (same origin, hub SSO cookies), and refreshes every 5
+seconds. On phones the chip is pinned below the header; on desktop it is in
+`.sh-header-right`. If the tab is opened without a hub login, the request gets 403 and
+the chip is hidden. The room key is never sent anywhere.
 
-Тот же overlay добавляет в композер кнопки `🖼` и `📎`: картинки уходят
-нативным `prompt.images` (через React-клиент страницы), а любые файлы —
-`POST /hub/api/upload?room=…` в `<cwd>/files/` с вставкой строки
-`Загрузил файл ./files/…` в поле ввода. Лимиты: 4 MB на картинку / 6 MB
-суммарно, 25 MB на файл.
+The same overlay adds `🖼` and `📎` buttons to the composer: images go through the native
+`prompt.images` field (via the page's React client), while any files go through
+`POST /hub/api/upload?room=…` into `<cwd>/files/` and insert the line
+`Загрузил файл ./files/…` into the input. Limits: 4 MB per image / 6 MB total, 25 MB per
+file.
 
-## Запуск
+## Run
 
 ```bash
 cd /home/omp/collab-relay
@@ -47,49 +45,51 @@ docker compose up -d --build relay
 curl -s http://127.0.0.1:7466/healthz   # ok
 ```
 
-Порт публикуется только на LAN-адрес `127.0.0.1:7466`, наружу не смотрит: TLS и
-публичный вход — через reverse proxy.
+The port is published only on the LAN address `127.0.0.1:7466`; it is not exposed
+publicly. TLS and public access are through reverse proxy.
 
-## Роутинг (reverse proxy, `127.0.0.1`)
+## Routing (reverse proxy, `127.0.0.1`)
 
-| Поле | Значение |
+| Field | Value |
 |---|---|
 | Proxy host | `relay.example.com` (id 16) |
 | Forward host | `127.0.0.1` |
 | Forward port | `7466` |
-| Websockets | включены (проверено: `101 Switching Protocols`) |
+| Websockets | enabled (verified: `101 Switching Protocols`) |
 
-reverse proxy больше ничего не держит: ни контейнера, ни исходников.
+reverse proxy holds nothing else: no container, no sources.
 
-## Конфиг клиента (omp)
+## Client config (omp)
 
 ```yaml
 collab:
   relayUrl: wss://relay.example.com
   webUrl: https://relay.example.com
-  autoStart: off      # view | control — публиковать каждую сессию автоматически
+  autoStart: off      # view | control — publish every session automatically
   displayName: ai
 ```
 
-## Ограничения (важно при доработке)
+## Limitations (important when changing this)
 
-- Комнаты в памяти процесса: рестарт контейнера рвёт соединения. Host и guest переподключаются
-  с backoff (и `autoStart`, и ручной `/collab`), комната пересоздаётся.
-- reverse proxy nginx по умолчанию держит `proxy_read_timeout 90s`, а Bun.serve - `idleTimeout 120s`;
-  без трафика idle WebSocket закрывался и guest переподключался/заново грузил сессию.
-  Relay каждые 30s шлёт WebSocket ping хосту и всем гостям (`HEARTBEAT_MS`, default 30000,
-  от 5000ms; `0` выключает), клиенты отвечают pong - оба таймаута сбрасываются. Сверено:
-  idle-соединение через reverse proxy живёт >128s без close. Свёрнутая вкладка на телефоне
-  по-прежнему может отвалиться, когда ОС усыпляет WebSocket, - это уже не таймаут прокси.
-- Нет `/s` (share-блобы): `/share` в omp по-прежнему ходит на `my.omp.sh/s`.
-- Лимиты: `MAX_ROOMS=128`, `MAX_GUESTS=64`, `MAX_FRAME_BYTES=8 MiB`; роль host не
-  аутентифицирована отдельным секретом — доверенная LAN + reverse proxy, room ID является capability.
-- Один процесс, один хост на комнату; горизонтального масштабирования нет.
-- Статика отдаётся с `index.html`-fallback, поэтому неизвестные пути отвечают 200, а не 404.
+- Rooms live in process memory: restarting the container drops connections. Host and guest
+  reconnect with backoff (both `autoStart` and manual `/collab`); the room is recreated.
+- reverse proxy nginx defaults to `proxy_read_timeout 90s`, and Bun.serve has `idleTimeout 120s`;
+  without traffic an idle WebSocket was closed and the guest reconnected/reloaded the
+  session. The relay sends a WebSocket ping every 30s to the host and all guests
+  (`HEARTBEAT_MS`, default 30000, minimum 5000 ms; `0` disables it); clients reply with
+  pong, resetting both timeouts. Verified: an idle connection through reverse proxy stays alive for
+  >128s without a close. A backgrounded tab on a phone can still drop when the OS suspends
+  the WebSocket — that is no longer a proxy timeout.
+- No `/s` (share blobs): `/share` in omp still goes to `my.omp.sh/s`.
+- Limits: `MAX_ROOMS=128`, `MAX_GUESTS=64`, `MAX_FRAME_BYTES=8 MiB`; the host role is not
+  authenticated by a separate secret — trusted LAN + reverse proxy, the room ID is the capability.
+- One process, one host per room; no horizontal scaling.
+- Static files are served with an `index.html` fallback, so unknown paths return 200, not
+  404.
 
-## План
+## Plan
 
-- [ ] `/s` для self-hosted `/share` (blob upload + viewer).
-- [ ] Персистентность комнат/метрик, счётчики соединений.
-- [x] Сессионный оркестратор: `~/collab-relay/hub` → `https://relay.example.com/hub/`
-      (список сессий, control/view по клику; см. `~/repos/README.md`).
+- [ ] `/s` for self-hosted `/share` (blob upload + viewer).
+- [ ] Room/metric persistence, connection counters.
+- [x] Session orchestrator: `~/collab-relay/hub` → `https://relay.example.com/hub/`
+      (session list, control/view on click; see `~/repos/README.md`).
