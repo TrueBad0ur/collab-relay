@@ -115,7 +115,8 @@
     "#hub-title-edit{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:999px;background:var(--bg-raised);color:var(--fg-muted);font:12px/1 var(--font-mono);cursor:pointer;box-shadow:none}" +
     "#hub-title-edit:hover{color:var(--fg);border-color:var(--fg-muted)}" +
     "@media (max-width:640px){#hub-title-edit{width:20px;height:20px;font-size:11px}}" +
-    "#hub-image-btn,#hub-file-btn{padding:0 7px;font-size:15px;line-height:1;min-width:0}" +
+    "#hub-image-btn,#hub-file-btn{padding:0 7px;font-size:15px;line-height:1;min-width:0;display:inline-flex;align-items:center;justify-content:center}" +
+    "#hub-image-btn svg,#hub-file-btn svg{width:16px;height:16px;display:block}" +
     "#hub-attach-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:88px;z-index:65;max-width:min(560px,calc(100vw - 20px));display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:10px;background:var(--bg-raised);color:var(--fg);font:12px/1.3 var(--font-mono);box-shadow:0 4px 18px rgba(0,0,0,.25)}" +
     "#hub-attach-bar[hidden]{display:none}" +
     ".hub-attach-chip{display:inline-flex;align-items:center;gap:4px;max-width:220px;padding:2px 6px;border:1px solid var(--border);border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
@@ -466,14 +467,16 @@
     if (!actions) return;
     const ta = document.querySelector(".sh-composer-input");
     const disabled = !ta || ta.disabled;
-    const addButton = (id, label, title, input) => {
+    const imageIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
+    const fileIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+    const addButton = (id, icon, title, input) => {
       let button = document.getElementById(id);
       if (!button) {
         button = document.createElement("button");
         button.id = id;
         button.type = "button";
         button.className = "sh-btn";
-        button.textContent = label;
+        button.innerHTML = icon;
         button.addEventListener("click", () => {
           if (!button.disabled) input.click();
         });
@@ -483,8 +486,8 @@
       if (!actions.contains(button)) actions.append(button);
       button.disabled = disabled;
     };
-    addButton("hub-image-btn", "🖼", ot("attachImageTitle"), imageInput);
-    addButton("hub-file-btn", "📎", ot("uploadFileTitle"), fileInput);
+    addButton("hub-image-btn", imageIcon, ot("attachImageTitle"), imageInput);
+    addButton("hub-file-btn", fileIcon, ot("uploadFileTitle"), fileInput);
     hookClient();
     if (pendingImages.length > 0) renderAttachBar();
   }

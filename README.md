@@ -11,6 +11,8 @@ Demo data only — no personal sessions or projects.
 
 ![Projects](docs/screenshots/projects.png)
 
+![Guest session](docs/screenshots/session.png)
+
 ## Layout
 
 | Path | What |
@@ -24,6 +26,38 @@ Demo data only — no personal sessions or projects.
 
 Service details: [`relay/README.md`](relay/README.md), [`hub/README.md`](hub/README.md),
 [`launcher/README.md`](launcher/README.md).
+
+## OMP client config
+
+Example from `~/.omp/agent/config.yml` (the domain is a placeholder):
+
+```yaml
+modelRoles: { default: openrouter/deepseek/deepseek-v4.1-flash-1214 }
+symbolPreset: unicode
+composer:
+  shape: borderless
+theme:
+  dark: titanium
+update:
+  auto: false
+setupVersion: 3
+hideThinkingBlock: true
+display:
+  toolActivity: concise
+collab:
+  relayUrl: wss://relay.example.com
+  webUrl: https://relay.example.com
+  autoStart: control
+defaultThinkingLevel: auto
+```
+
+- `collab.relayUrl` and `collab.webUrl`: point both at your relay domain.
+- `collab.autoStart: control`: publish every session automatically; `view` makes
+  published sessions view-only, `off` disables automatic publishing.
+- `update.auto: false`: OMP auto-updates are disabled.
+- `hideThinkingBlock: true`: thinking blocks are hidden in the TUI.
+- `defaultThinkingLevel: auto`: OMP resolves the level; the guest overlay shows
+  the resolved value.
 
 ## Projects
 
