@@ -5,6 +5,9 @@ click, generates a fresh relay link (control or view). It does not cache links
 or write them to logs.
 
 URL: `https://relay.example.com/hub/` (behind auth-gateway; see reverse proxy).
+The UI defaults to English; the top-right `RU`/`EN` button switches to Russian
+and back (`localStorage["hub-lang"]`). Session names and transcripts are not
+translated. The guest overlay follows the same setting.
 
 ## How it reads sessions
 
@@ -78,10 +81,10 @@ display: `sessionName` inside omp itself is not changed.
 
 `GET /api/catalog` collects historical sessions from the first `title`/`session`
 JSONL header (`cwd`, time) and the `~/repos` directories; active hosts are added
-by `sessionId`. The **Проекты** tab is master-detail: a project list on the
+by `sessionId`. The **Projects** tab is master-detail: a project list on the
 left (a horizontal strip on phones) and the selected project's sessions on the
-right; **Продолжить** starts `omp --resume=<sessionId>`, **Новая сессия** starts
-`omp --session-id=<uuid>`. The **Временная сессия (/tmp)** button immediately
+right; **Continue** starts `omp --resume=<sessionId>`, **New session** starts
+`omp --session-id=<uuid>`. The **Temporary session (/tmp)** button immediately
 creates a session with cwd `/tmp`; it stays in the `/tmp` project and can be
 continued like any other. New folders can only be created under `~/repos`.
 
@@ -94,7 +97,7 @@ service `launcher/` (uid 1000) over the Unix socket
 `sessionId`), then generates a fresh fragment link. The UI opens it in a new
 tab (the window is created synchronously in the click handler, before the
 fetch); the current hub page stays open. If the popup is blocked, the page
-shows the **Открыть сессию** link (`/open/...`, also `target="_blank"`).
+shows the **Open session** link (`/open/...`, also `target="_blank"`).
 
 The launcher passes `--thinking=<defaultThinkingLevel>` from the effective
 `omp config get defaultThinkingLevel --json` for both new and resumed
@@ -102,25 +105,25 @@ sessions: on resume OMP otherwise restores the saved `high` in the session and
 does not apply `defaultThinkingLevel`. In the TUI, `auto` is shown with an icon
 (`⟳`), while the web guest shows the resolved level (`thinking → high`); that
 does not mean the config was not read. A running OMP does not reread config —
-use **Стоп** -> **Продолжить** for it.
+use **Stop** -> **Continue** for it.
 
-The **Стоп** button (in the active list and in active rows of **Проекты**)
+The **Stop** button (in the active list and in active rows of **Projects**)
 calls `POST /api/stop`: the launcher verifies the pid from the registry (an
 `omp` process, uid 1000) and sends only SIGTERM, without SIGKILL and without
 deleting files. The session remains in history; after stopping, you can run
 `omp --continue` (or `omp --resume=<id>`) in the folder and continue it. While
 an OMP session is alive it holds the session lock (`session is currently in
 use`); therefore before starting a second OMP in the console, close it with
-**Стоп** (or attach to tmux with `tmux attach -t collab-<prefix>` for a
+**Stop** (or attach to tmux with `tmux attach -t collab-<prefix>` for a
 hub-started session).
 
-An inactive session can be deleted with the **Удалить** button (two clicks:
-`Удалить` -> `Точно?`): `POST /api/delete` asks the launcher to verify that no
+An inactive session can be deleted with the **Delete** button (two clicks:
+`Delete` -> `Really?`): `POST /api/delete` asks the launcher to verify that no
 session is active (registry + POSIX lock `session-owners/<id>.lock`), then
 deletes the JSONL, the artifact directory with the same basename, lock files,
 `history.db` rows (`history`, `session_titles`, `session_recaps`,
 `composer_prediction_*`) and the hub alias. An active session is rejected with
-409 — use **Стоп** first.
+409 — use **Stop** first.
 
 ## Authorization
 
@@ -177,7 +180,7 @@ The port listens only on `127.0.0.1:7467`; there is no public access.
 - The last response is read from the local JSONL; sessions without a file show the
   start time. The name in the hub is not written into omp.
 - Starting sessions requires the host launcher and tmux; after a reboot it is started
-  by cron (`launcher/crontab.example`). The **Стоп** button closes the OMP process
+  by cron (`launcher/crontab.example`). The **Stop** button closes the OMP process
   (SIGTERM) without deleting history; `omp --continue`/`--resume` work afterward.
 - New folders are allowed only under `~/repos`; new sessions elsewhere are allowed only
   where history already exists.

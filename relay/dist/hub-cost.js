@@ -9,6 +9,75 @@
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
   const MAX_IMAGE_TOTAL_BYTES = 6 * 1024 * 1024;
   const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+  const OV = {
+    en: {
+      renamePrompt: "Session name (empty restores OMP name)",
+      renameFailed: "Failed to rename: ",
+      renameFailedHub: "Failed to rename: hub unavailable",
+      renameTitle: "Rename session",
+      costTitle: "Session spend (USD)",
+      costAria: "Session spend: {text} USD",
+      imagesCount: "Images: {n}",
+      remove: "Remove",
+      removeAria: "Remove {name}",
+      send: "Send",
+      sendTitle: "Send images with the text from the input",
+      notReady: "Session is not ready yet",
+      defaultImagePrompt: "Look at the image",
+      unsupportedFormat: "unsupported format (png/jpeg/webp/gif)",
+      imageTooLarge: "file is larger than 4 MB",
+      readFailed: "failed to read the image",
+      totalTooLarge: "total image size is larger than 6 MB",
+      addImageFailed: "Could not add {name}: {msg}",
+      uploading: "Uploading files...",
+      fileTooLarge: "File {name} is larger than 25 MB",
+      uploadFailed: "Could not upload {name}: {msg}",
+      uploadedFile: "Uploaded file {path}",
+      uploadedOne: "File uploaded to ./files/",
+      uploadedMany: "Files uploaded to ./files/",
+      attachImageTitle: "Attach image (native)",
+      uploadFileTitle: "Upload file to ./files/",
+    },
+    ru: {
+      renamePrompt: "Название сессии (пусто — вернуть название OMP)",
+      renameFailed: "Не удалось переименовать: ",
+      renameFailedHub: "Не удалось переименовать: hub недоступен",
+      renameTitle: "Переименовать сессию",
+      costTitle: "Трата сессии (USD)",
+      costAria: "Трата сессии: {text} USD",
+      imagesCount: "Изображения: {n}",
+      remove: "Убрать",
+      removeAria: "Убрать {name}",
+      send: "Отправить",
+      sendTitle: "Отправить изображения с текстом из поля",
+      notReady: "Сессия ещё не готова",
+      defaultImagePrompt: "Посмотри изображение",
+      unsupportedFormat: "неподдерживаемый формат (png/jpeg/webp/gif)",
+      imageTooLarge: "файл больше 4 MB",
+      readFailed: "не удалось прочитать изображение",
+      totalTooLarge: "суммарный размер изображений больше 6 MB",
+      addImageFailed: "Не удалось добавить {name}: {msg}",
+      uploading: "Загружаю файлы...",
+      fileTooLarge: "Файл {name} больше 25 MB",
+      uploadFailed: "Не удалось загрузить {name}: {msg}",
+      uploadedFile: "Загрузил файл {path}",
+      uploadedOne: "Файл загружен в ./files/",
+      uploadedMany: "Файлы загружены в ./files/",
+      attachImageTitle: "Прикрепить изображение (нативно)",
+      uploadFileTitle: "Загрузить файл в ./files/",
+    },
+  };
+  let ovLang = "en";
+  try {
+    ovLang = localStorage.getItem("hub-lang") === "ru" ? "ru" : "en";
+  } catch {}
+  function ot(key, vars = {}) {
+    let value = (OV[ovLang] && OV[ovLang][key]) ?? OV.en[key] ?? key;
+    for (const [name, replacement] of Object.entries(vars)) {
+      value = value.split("{" + name + "}").join(String(replacement));
+    }
+    return value;
+  }
 
   function parseRoom() {
     const candidates = [];
@@ -86,11 +155,12 @@
       chip = document.createElement("span");
       chip.id = "hub-cost-chip";
       chip.className = wantedClass;
-      chip.title = "Session spend (USD)";
+      chip.title = ot("costTitle");
       parent.append(chip);
     }
+    chip.title = ot("costTitle");
     chip.textContent = text;
-    chip.setAttribute("aria-label", "Session spend: " + text + " USD");
+    chip.setAttribute("aria-label", ot("costAria", { text }));
   }
 
   async function renameFromChat() {
@@ -98,7 +168,7 @@
     const current = alias || titleNode?.textContent || "";
     let next;
     try {
-      next = window.prompt("Название сессии (пусто — вернуть название OMP)", current);
+      next = window.prompt(ot("renamePrompt"), current);
     } catch {
       return;
     }
@@ -114,13 +184,13 @@
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        window.alert("Не удалось переименовать: " + (data.message || data.error || response.status));
+        window.alert(ot("renameFailed") + (data.message || data.error || response.status));
         return;
       }
       alias = typeof data.alias === "string" && data.alias.trim() ? data.alias.trim() : null;
       ensureHeader();
     } catch {
-      window.alert("Не удалось переименовать: hub недоступен");
+      window.alert(ot("renameFailedHub"));
     }
   }
 
@@ -131,10 +201,12 @@
       button.id = "hub-title-edit";
       button.type = "button";
       button.textContent = "✎";
-      button.title = "Переименовать сессию";
-      button.setAttribute("aria-label", "Переименовать сессию");
+      button.title = ot("renameTitle");
+      button.setAttribute("aria-label", ot("renameTitle"));
       button.addEventListener("click", renameFromChat);
     }
+    button.title = ot("renameTitle");
+    button.setAttribute("aria-label", ot("renameTitle"));
     if (button.previousElementSibling !== titleNode) {
       titleNode.insertAdjacentElement("afterend", button);
     }
@@ -235,7 +307,7 @@
     }
     bar.hidden = false;
     const label = document.createElement("span");
-    label.textContent = "Изображения: " + pendingImages.length;
+    label.textContent = ot("imagesCount", { n: pendingImages.length });
     bar.append(label);
     pendingImages.forEach((item, index) => {
       const chip = document.createElement("span");
@@ -247,8 +319,8 @@
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "×";
-      remove.title = "Убрать";
-      remove.setAttribute("aria-label", "Убрать " + item.name);
+      remove.title = ot("remove");
+      remove.setAttribute("aria-label", ot("removeAria", { name: item.name }));
       remove.addEventListener("click", () => {
         pendingImages.splice(index, 1);
         renderAttachBar();
@@ -259,8 +331,8 @@
     const send = document.createElement("button");
     send.type = "button";
     send.className = "sh-btn";
-    send.textContent = "Отправить";
-    send.title = "Отправить изображения с текстом из поля";
+    send.textContent = ot("send");
+    send.title = ot("sendTitle");
     send.addEventListener("click", sendPendingImages);
     bar.append(send);
   }
@@ -268,7 +340,7 @@
   function sendPendingImages() {
     const client = hookClient();
     if (!client) {
-      showUploadStatus("Сессия ещё не готова", true);
+      showUploadStatus(ot("notReady"), true);
       return;
     }
     if (pendingImages.length === 0) return;
@@ -277,18 +349,18 @@
     const images = pendingImages.map((item) => item.block);
     pendingImages = [];
     renderAttachBar();
-    client.sendPrompt(current || "Посмотри изображение", images);
+    client.sendPrompt(current || ot("defaultImagePrompt"), images);
     if (ta) setComposerText("");
   }
 
   function readImage(file) {
     return new Promise((resolve, reject) => {
       if (!IMAGE_TYPES.test(file.type)) {
-        reject(new Error("неподдерживаемый формат (png/jpeg/webp/gif)"));
+        reject(new Error(ot("unsupportedFormat")));
         return;
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        reject(new Error("файл больше 4 MB"));
+        reject(new Error(ot("imageTooLarge")));
         return;
       }
       const reader = new FileReader();
@@ -296,14 +368,14 @@
         const value = String(reader.result || "");
         const comma = value.indexOf(",");
         if (comma < 0) {
-          reject(new Error("не удалось прочитать изображение"));
+          reject(new Error(ot("readFailed")));
           return;
         }
         const data = value.slice(comma + 1);
         const mime = value.slice(5, comma).split(";")[0] || file.type || "image/png";
         resolve({ name: file.name || "image", block: { type: "image", data, mimeType: mime } });
       };
-      reader.onerror = () => reject(new Error("не удалось прочитать изображение"));
+      reader.onerror = () => reject(new Error(ot("readFailed")));
       reader.readAsDataURL(file);
     });
   }
@@ -316,11 +388,11 @@
       try {
         const item = await readImage(file);
         const total = pendingImages.reduce((sum, entry) => sum + entry.block.data.length, 0) + item.block.data.length;
-        if (total > MAX_IMAGE_TOTAL_BYTES) throw new Error("суммарный размер изображений больше 6 MB");
+        if (total > MAX_IMAGE_TOTAL_BYTES) throw new Error(ot("totalTooLarge"));
         pendingImages.push(item);
       } catch (err) {
         showUploadStatus(
-          "Не удалось добавить " + (file.name || "изображение") + ": " + (err instanceof Error ? err.message : String(err)),
+          ot("addImageFailed", { name: file.name || "image", msg: err instanceof Error ? err.message : String(err) }),
           true,
         );
       }
@@ -333,11 +405,11 @@
     const files = [...input.files];
     input.value = "";
     if (files.length === 0) return;
-    showUploadStatus("Загружаю файлы...", false);
+    showUploadStatus(ot("uploading"), false);
     const uploaded = [];
     for (const file of files) {
       if (file.size > MAX_UPLOAD_BYTES) {
-        showUploadStatus("Файл " + file.name + " больше 25 MB", true);
+        showUploadStatus(ot("fileTooLarge", { name: file.name }), true);
         continue;
       }
       try {
@@ -357,14 +429,14 @@
         uploaded.push(data);
       } catch (err) {
         showUploadStatus(
-          "Не удалось загрузить " + file.name + ": " + (err instanceof Error ? err.message : String(err)),
+          ot("uploadFailed", { name: file.name, msg: err instanceof Error ? err.message : String(err) }),
           true,
         );
       }
     }
     if (uploaded.length > 0) {
-      appendComposerLines(uploaded.map((item) => "Загрузил файл " + item.path));
-      showUploadStatus(uploaded.length === 1 ? "Файл загружен в ./files/" : "Файлы загружены в ./files/", false);
+      appendComposerLines(uploaded.map((item) => ot("uploadedFile", { path: item.path })));
+      showUploadStatus(uploaded.length === 1 ? ot("uploadedOne") : ot("uploadedMany"), false);
     }
   }
 
@@ -402,17 +474,17 @@
         button.type = "button";
         button.className = "sh-btn";
         button.textContent = label;
-        button.title = title;
-        button.setAttribute("aria-label", title);
         button.addEventListener("click", () => {
           if (!button.disabled) input.click();
         });
       }
+      button.title = title;
+      button.setAttribute("aria-label", title);
       if (!actions.contains(button)) actions.append(button);
       button.disabled = disabled;
     };
-    addButton("hub-image-btn", "🖼", "Прикрепить изображение (нативно)", imageInput);
-    addButton("hub-file-btn", "📎", "Загрузить файл в ./files/", fileInput);
+    addButton("hub-image-btn", "🖼", ot("attachImageTitle"), imageInput);
+    addButton("hub-file-btn", "📎", ot("uploadFileTitle"), fileInput);
     hookClient();
     if (pendingImages.length > 0) renderAttachBar();
   }
@@ -462,6 +534,12 @@
     }
   }
 
+  window.addEventListener("storage", (event) => {
+    if (event.key !== "hub-lang") return;
+    ovLang = event.newValue === "ru" ? "ru" : "en";
+    ensureHeader();
+    if (pendingImages.length > 0) renderAttachBar();
+  });
   setInterval(ensureHeader, 1000);
   setInterval(refresh, 5000);
   refresh();

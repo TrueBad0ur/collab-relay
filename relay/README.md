@@ -33,9 +33,10 @@ the chip is hidden. The room key is never sent anywhere.
 
 The same overlay adds `🖼` and `📎` buttons to the composer: images go through the native
 `prompt.images` field (via the page's React client), while any files go through
-`POST /hub/api/upload?room=…` into `<cwd>/files/` and insert the line
-`Загрузил файл ./files/…` into the input. Limits: 4 MB per image / 6 MB total, 25 MB per
-file.
+`POST /hub/api/upload?room=…` into `<cwd>/files/` and insert a localized upload notice
+(`Uploaded file ./files/…`, or Russian in RU mode) into the input. Limits: 4 MB per image
+/ 6 MB total, 25 MB per file. Overlay labels follow `localStorage["hub-lang"]` (default
+English), set by the hub's top-right `RU`/`EN` toggle; transcripts are never translated.
 
 ## Run
 

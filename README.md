@@ -19,17 +19,21 @@ Service details: [`relay/README.md`](relay/README.md), [`hub/README.md`](hub/REA
 
 ## Projects
 
-The hub's **Проекты** tab lists historical omp sessions (from
-`~/.omp/agent/sessions`) and existing folders under `~/repos`. **Продолжить**
-starts `omp --resume=<sessionId>`; **Новая сессия** starts
+The hub's **Projects** tab lists historical omp sessions (from
+`~/.omp/agent/sessions`) and existing folders under `~/repos`. **Continue**
+starts `omp --resume=<sessionId>`; **New session** starts
 `omp --session-id=<uuid>`; creating a new folder is limited to `~/repos`.
 The Projects tab is master-detail: a left list of projects (a horizontal
 strip on phones), click a project to see its sessions on the right. The
-"Временная сессия (/tmp)" button creates a new session with working directory
+"Temporary session (/tmp)" button creates a new session with working directory
 `/tmp` in one click; its history stays under the `/tmp` project and can be
-continued. Inactive sessions have a two-step "Удалить" button which removes
+continued. Inactive sessions have a two-step "Delete" button which removes
 the session JSONL, its artifact directory, locks, `history.db` rows and hub
 alias; active sessions must be stopped first.
+
+The hub UI defaults to English; the top-right `RU`/`EN` button switches it to
+Russian and back (stored in `localStorage` under `hub-lang`). Session names and
+transcripts are never translated. The guest overlay follows the same setting.
 
 Inside a guest session, a small `$…` chip in the header (fixed under the header
 on phones) shows live session spend, matching the `$` total in the OMP TUI. It
@@ -45,20 +49,21 @@ The guest composer has two upload buttons. `🖼` attaches png/jpeg/webp/gif ima
 natively through OMP's collab `prompt.images` field (<=4 MB each, <=6 MB total)
 and sends them with the next prompt. `📎` uploads any file (<=25 MB) to
 `./files/` in the session's working directory via `POST /hub/api/upload?room=…`
-(hub SSO required) and inserts `Загрузил файл ./files/<name>` into the composer
-for you to add your question; the agent then reads it from the repo.
+(hub SSO required) and inserts `Uploaded file ./files/<name>` (localized in
+Russian mode) into the composer for you to add your question; the agent then
+reads it from the repo.
 
 Starting or continuing a session opens it in a new tab/window; the hub page
 stays open. The launcher is asked over
 `/home/omp/.omp/run/collab-launcher.sock`; omp runs in tmux, so it survives the
 hub page and can be attached with `tmux attach -t collab-<prefix>`. If the
 browser blocks the popup, the hub stays on its page and shows an
-"Открыть сессию" link that opens the same fragment URL in a new tab.
+"Open session" link that opens the same fragment URL in a new tab.
 
-**Стоп** in the hub closes the OMP process with SIGTERM (no file deletion and no
+**Stop** in the hub closes the OMP process with SIGTERM (no file deletion and no
 SIGKILL); the session history is preserved, so after stopping you can run
 `omp --continue` (or `omp --resume=<id>`) in the project folder on the computer.
-While an OMP session is still alive it holds the session lock; use **Стоп**
+While an OMP session is still alive it holds the session lock; use **Stop**
 first or `tmux attach` to the hub-started session.
 
 Continue/New Session pass explicit `--thinking=<defaultThinkingLevel>` from

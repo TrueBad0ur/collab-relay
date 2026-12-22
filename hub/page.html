@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -67,6 +67,8 @@
       gap: 14px;
       padding: 6px 2px 14px;
     }
+    .top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+    #langToggle { min-width: 46px; padding: 0 10px; font: 600 12px/1 var(--mono); }
     h1 {
       margin: 0;
       font-size: 21px;
@@ -387,17 +389,20 @@
     <header class="top">
       <div>
         <h1>omp collab</h1>
-        <div class="statusline"><span class="prompt">❯</span><span id="summary">загрузка…</span></div>
+        <div class="statusline"><span class="prompt">❯</span><span id="summary" data-i18n="loading">loading…</span></div>
       </div>
-      <button id="refresh" type="button">Обновить</button>
+      <div class="top-actions">
+        <button id="langToggle" type="button" aria-label="Switch to Russian">RU</button>
+        <button id="refresh" type="button" data-i18n="refresh">Refresh</button>
+      </div>
     </header>
 
-    <nav class="tabs" role="tablist" aria-label="Разделы">
+    <nav class="tabs" role="tablist" aria-label="Sections" data-i18n-aria="sections">
       <button class="tab on" id="tabActive" type="button" role="tab" aria-selected="true" data-view="active">
-        Активные <span class="count" id="activeCount"></span>
+        <span data-i18n="tabActive">Active</span> <span class="count" id="activeCount"></span>
       </button>
       <button class="tab" id="tabProjects" type="button" role="tab" aria-selected="false" data-view="projects">
-        Проекты
+        <span data-i18n="tabProjects">Projects</span>
       </button>
     </nav>
 
@@ -406,37 +411,33 @@
     <div id="activeView">
       <section id="list" class="list" aria-live="polite"></section>
       <div id="empty" class="empty" hidden>
-        <strong>Нет активных collab-сессий</strong>
-        <span class="prompt">❯</span> запустите <code>omp</code> с <code>collab.autoStart: control</code><br>
-        или выполните <code>/collab</code> в открытой сессии.
+        <strong data-i18n="emptyTitle">No active collab sessions</strong>
+        <span class="prompt">❯</span> <span data-i18n-html="emptyHint">start <code>omp</code> with <code>collab.autoStart: control</code><br>or run <code>/collab</code> in an open session.</span>
       </div>
 
-      <footer>
-        Ссылка создаётся при открытии и не кэшируется. Control-ссылка = полный доступ к агенту.
-        Список обновляется каждые 3 секунды.
-      </footer>
+      <footer data-i18n="footer">Links are created on open and not cached. A control link grants full access to the agent. The list refreshes every 3 seconds.</footer>
     </div>
 
     <section id="projectsView" hidden>
       <div class="project-top">
-        <button id="tempSessionBtn" class="act primary start" type="button">Временная сессия (/tmp)</button>
+        <button id="tempSessionBtn" class="act primary start" type="button" data-i18n="tempSession">Temporary session (/tmp)</button>
       </div>
       <div class="new-repo">
-        <div class="new-repo-label">Новая папка в <code>~/repos</code></div>
+        <div class="new-repo-label" data-i18n-html="newFolderLabel">New folder in <code>~/repos</code></div>
         <form id="newFolderForm" class="new-repo-row">
           <span class="prefix">~/repos/</span>
-          <input id="newSlug" type="text" inputmode="text" autocomplete="off" maxlength="64" placeholder="my-project" aria-label="Имя новой папки">
-          <button class="act primary start" id="createBtn" type="submit">Создать и запустить</button>
+          <input id="newSlug" type="text" inputmode="text" autocomplete="off" maxlength="64" placeholder="my-project" aria-label="New folder name" data-i18n-aria="newFolderAria">
+          <button class="act primary start" id="createBtn" type="submit" data-i18n="create">Create and start</button>
         </form>
-        <div class="hint">Только внутри ~/repos: буквы, цифры, точка, дефис, подчёркивание.</div>
+        <div class="hint" data-i18n="newFolderHint">Only inside ~/repos: letters, digits, dot, dash, underscore.</div>
       </div>
       <div class="projects-layout">
         <aside class="projects-sidebar">
           <div class="projects-tools">
-            <input id="projectFilter" type="search" placeholder="Фильтр проектов…" autocomplete="off" aria-label="Фильтр проектов">
+            <input id="projectFilter" type="search" placeholder="Filter projects…" autocomplete="off" aria-label="Filter projects" data-i18n-placeholder="filterPlaceholder" data-i18n-aria="filterAria">
           </div>
           <div id="projectsList" class="project-list" aria-live="polite">
-            <div class="empty">Загрузка проектов…</div>
+            <div class="empty" data-i18n="loadingProjects">Loading projects…</div>
           </div>
         </aside>
         <section id="projectDetail" class="project-detail" aria-live="polite"></section>
@@ -445,11 +446,239 @@
   </main>
 
   <script>
+    const STR = {
+      en: {
+        loading: "loading…",
+        refresh: "Refresh",
+        sections: "Sections",
+        tabActive: "Active",
+        tabProjects: "Projects",
+        emptyTitle: "No active collab sessions",
+        emptyHint: 'start <code>omp</code> with <code>collab.autoStart: control</code><br>or run <code>/collab</code> in an open session.',
+        footer: "Links are created on open and not cached. A control link grants full access to the agent. The list refreshes every 3 seconds.",
+        tempSession: "Temporary session (/tmp)",
+        tempSessionLabel: "Temporary session /tmp",
+        newFolderLabel: 'New folder in <code>~/repos</code>',
+        newFolderAria: "New folder name",
+        create: "Create and start",
+        newFolderHint: "Only inside ~/repos: letters, digits, dot, dash, underscore.",
+        filterPlaceholder: "Filter projects…",
+        filterAria: "Filter projects",
+        loadingProjects: "Loading projects…",
+        loadingShort: "Loading…",
+        nameAria: "Session name",
+        namePlaceholder: "Name",
+        renameInputTitle: "Enter to save, Esc to cancel, empty restores OMP name",
+        renameFailed: "Failed to rename session.",
+        autoPrefix: " · auto: ",
+        renameTitle: "Rename; empty restores OMP name",
+        renameAria: "Rename session",
+        reply: "reply ",
+        start: "start ",
+        userOne: "user",
+        userMany: "users",
+        view: "View",
+        open: "Open",
+        stop: "Stop",
+        resume: "Continue",
+        delete: "Delete",
+        newSession: "New session",
+        stopTitle: "Close the OMP session; history is preserved",
+        stopAria: "Close OMP session",
+        deleteTitle: "Delete the session and its history permanently",
+        confirm: "Really?",
+        stopConfirmTitle: "Click again to close the OMP session; history is preserved",
+        deleteConfirmTitle: "Click again: the session and its history will be deleted",
+        noSessions: "No session history yet — you can start a new one.",
+        noProjects: "No projects.",
+        nothingFound: "Nothing found.",
+        selectProject: "Select a project on the left.",
+        active: "active",
+        activeCount: "active",
+        summaryNoActive: "no active sessions",
+        waitingOne: "waiting",
+        waitingMany: "waiting",
+        busyOne: "working",
+        busyMany: "working",
+        justNow: "just now",
+        minAgo: "{n} min ago",
+        hourAgo: "{n} h ago",
+        dayAgo: "{n} d ago",
+        noAccessHub: "No access to hub. Refresh the page after logging in.",
+        loadProjectsFailed: "Failed to load projects.",
+        startingOmp: "Starting OMP…",
+        startingOmpLabel: "Starting OMP: {label}…",
+        startFailed: "Failed to start: {msg}",
+        error: "error",
+        sessionOpened: "Session opened in a new tab.",
+        newTabBlocked: "The new tab did not open automatically.",
+        ompStartedPending: "OMP started, but the session has not appeared yet.",
+        ompStarted: "OMP started.",
+        stoppingOmp: "Stopping OMP: {label}…",
+        stopFailed: "Failed to stop: {msg}",
+        ompClosing: "OMP is closing.",
+        sessionClosed: "Session closed.",
+        deletingSession: "Deleting session: {label}…",
+        deleteFailed: "Failed to delete: {msg}",
+        sessionDeleted: "Session deleted.",
+        noAccessLogin: "No access. Please log in again.",
+        loadHostsFailed: "Failed to load session list.",
+        newFolderInvalid: "Folder name: letters, digits, dot, dash, underscore; up to 64 characters.",
+        inputApproval: "approval",
+        inputAsk: "question",
+        inputDialog: "dialog",
+        waitingFor: "waiting for {kind}",
+        response: "response",
+        offline: "relay offline",
+        busy: "working",
+        viewOnly: "view only",
+        idle: "idle",
+        openSession: "Open session",
+        switchToRu: "Switch to Russian",
+        switchToEn: "Switch to English",
+      },
+      ru: {
+        loading: "загрузка…",
+        refresh: "Обновить",
+        sections: "Разделы",
+        tabActive: "Активные",
+        tabProjects: "Проекты",
+        emptyTitle: "Нет активных collab-сессий",
+        emptyHint: 'запустите <code>omp</code> с <code>collab.autoStart: control</code><br>или выполните <code>/collab</code> в открытой сессии.',
+        footer: "Ссылка создаётся при открытии и не кэшируется. Control-ссылка = полный доступ к агенту. Список обновляется каждые 3 секунды.",
+        tempSession: "Временная сессия (/tmp)",
+        tempSessionLabel: "Временная сессия /tmp",
+        newFolderLabel: 'Новая папка в <code>~/repos</code>',
+        newFolderAria: "Имя новой папки",
+        create: "Создать и запустить",
+        newFolderHint: "Только внутри ~/repos: буквы, цифры, точка, дефис, подчёркивание.",
+        filterPlaceholder: "Фильтр проектов…",
+        filterAria: "Фильтр проектов",
+        loadingProjects: "Загрузка проектов…",
+        loadingShort: "Загрузка…",
+        nameAria: "Название сессии",
+        namePlaceholder: "Название",
+        renameInputTitle: "Enter — сохранить, Esc — отменить, пусто — вернуть название OMP",
+        renameFailed: "Не удалось переименовать сессию.",
+        autoPrefix: " · авто: ",
+        renameTitle: "Переименовать; пусто — вернуть название OMP",
+        renameAria: "Переименовать сессию",
+        reply: "ответ ",
+        start: "старт ",
+        userOne: "уч.",
+        userMany: "уч.",
+        view: "Смотреть",
+        open: "Открыть",
+        stop: "Стоп",
+        resume: "Продолжить",
+        delete: "Удалить",
+        newSession: "Новая сессия",
+        stopTitle: "Закрыть OMP-сессию; сессия сохранится",
+        stopAria: "Закрыть OMP-сессию",
+        deleteTitle: "Удалить сессию и её историю без возможности восстановления",
+        confirm: "Точно?",
+        stopConfirmTitle: "Нажми ещё раз, чтобы закрыть OMP-сессию; история сохранится",
+        deleteConfirmTitle: "Нажми ещё раз: сессия и её история будут удалены",
+        noSessions: "Истории сессий пока нет — можно начать новую.",
+        noProjects: "Проектов нет.",
+        nothingFound: "Ничего не найдено.",
+        selectProject: "Выбери проект слева.",
+        active: "активна",
+        activeCount: "актив.",
+        summaryNoActive: "нет активных сессий",
+        waitingOne: "ждёт",
+        waitingMany: "ждут",
+        busyOne: "работает",
+        busyMany: "работают",
+        justNow: "только что",
+        minAgo: "{n} мин назад",
+        hourAgo: "{n} ч назад",
+        dayAgo: "{n} дн назад",
+        noAccessHub: "Нет доступа к hub. Обнови страницу после логина.",
+        loadProjectsFailed: "Не удалось загрузить проекты.",
+        startingOmp: "Запускаю OMP…",
+        startingOmpLabel: "Запускаю OMP: {label}…",
+        startFailed: "Не удалось запустить: {msg}",
+        error: "ошибка",
+        sessionOpened: "Сессия открыта в новой вкладке.",
+        newTabBlocked: "Новая вкладка не открылась автоматически.",
+        ompStartedPending: "OMP запущен, но сессия ещё не появилась.",
+        ompStarted: "OMP запущен.",
+        stoppingOmp: "Закрываю OMP: {label}…",
+        stopFailed: "Не удалось закрыть: {msg}",
+        ompClosing: "OMP закрывается.",
+        sessionClosed: "Сессия закрыта.",
+        deletingSession: "Удаляю сессию: {label}…",
+        deleteFailed: "Не удалось удалить: {msg}",
+        sessionDeleted: "Сессия удалена.",
+        noAccessLogin: "Нет доступа. Войдите заново.",
+        loadHostsFailed: "Не удалось загрузить список сессий.",
+        newFolderInvalid: "Имя папки: буквы, цифры, точка, дефис, подчёркивание; до 64 символов.",
+        inputApproval: "подтверждения",
+        inputAsk: "вопроса",
+        inputDialog: "диалога",
+        waitingFor: "ждёт {kind}",
+        response: "ответа",
+        offline: "relay offline",
+        busy: "работает",
+        viewOnly: "только просмотр",
+        idle: "простаивает",
+        openSession: "Открыть сессию",
+        switchToRu: "Switch to Russian",
+        switchToEn: "Переключить на английский",
+      },
+    };
+
+    let lang = "en";
+    try {
+      lang = localStorage.getItem("hub-lang") === "ru" ? "ru" : "en";
+    } catch {}
+
+    function t(key, vars = {}) {
+      let value = (STR[lang] && STR[lang][key]) ?? STR.en[key] ?? key;
+      for (const [name, replacement] of Object.entries(vars)) {
+        value = value.split("{" + name + "}").join(String(replacement));
+      }
+      return value;
+    }
+
+    function inputLabel(kind) {
+      if (kind === "approval") return t("inputApproval");
+      if (kind === "ask") return t("inputAsk");
+      if (kind === "dialog") return t("inputDialog");
+      return "";
+    }
+
+    function applyLanguage() {
+      document.documentElement.lang = lang;
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        el.textContent = t(el.dataset.i18n);
+      });
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+        el.innerHTML = t(el.dataset.i18nHtml);
+      });
+      document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+        el.setAttribute("aria-label", t(el.dataset.i18nAria));
+      });
+      document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+        el.placeholder = t(el.dataset.i18nPlaceholder);
+      });
+      const toggle = document.getElementById("langToggle");
+      if (toggle) {
+        const label = lang === "en" ? "RU" : "EN";
+        const title = lang === "en" ? t("switchToRu") : t("switchToEn");
+        toggle.textContent = label;
+        toggle.title = title;
+        toggle.setAttribute("aria-label", title);
+      }
+    }
+
     const list = document.getElementById("list");
     const empty = document.getElementById("empty");
     const banner = document.getElementById("banner");
     const summary = document.getElementById("summary");
     const refreshButton = document.getElementById("refresh");
+    const langToggle = document.getElementById("langToggle");
     const activeView = document.getElementById("activeView");
     const projectsView = document.getElementById("projectsView");
     const projectsList = document.getElementById("projectsList");
@@ -471,12 +700,6 @@
     let selectedProjectCwd = null;
     let linkBanner = false;
 
-    const inputLabels = {
-      approval: "подтверждение",
-      ask: "вопрос",
-      dialog: "диалог",
-    };
-
     function showBanner(message, bad) {
       linkBanner = false;
       banner.textContent = message || "";
@@ -494,7 +717,7 @@
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.referrerPolicy = "no-referrer";
-      link.textContent = "Открыть сессию";
+      link.textContent = t("openSession");
       banner.append(text, link);
       banner.hidden = false;
       banner.classList.remove("bad");
@@ -504,11 +727,11 @@
       if (!ms) return "";
       const diff = Math.max(0, Date.now() - ms);
       const minutes = Math.floor(diff / 60000);
-      if (minutes < 1) return "только что";
-      if (minutes < 60) return minutes + " мин назад";
+      if (minutes < 1) return t("justNow");
+      if (minutes < 60) return t("minAgo", { n: minutes });
       const hours = Math.floor(minutes / 60);
-      if (hours < 24) return hours + " ч назад";
-      return Math.floor(hours / 24) + " дн назад";
+      if (hours < 24) return t("hourAgo", { n: hours });
+      return t("dayAgo", { n: Math.floor(hours / 24) });
     }
 
     function plural(n, one, few, many) {
@@ -519,6 +742,11 @@
       return many;
     }
 
+    function countSessions(n) {
+      if (lang === "ru") return n + " " + plural(n, "сессия", "сессии", "сессий");
+      return n + " session" + (n === 1 ? "" : "s");
+    }
+
     function baseName(path) {
       if (!path) return "";
       const parts = path.split(/[\\/]/).filter(Boolean);
@@ -526,18 +754,18 @@
     }
 
     function stateOf(host) {
-      if (!host.relayConnected) return { key: "offline", label: "relay offline", glyph: "×", cls: "bad" };
+      if (!host.relayConnected) return { key: "offline", label: t("offline"), glyph: "×", cls: "bad" };
       if (host.inputRequired) {
         return {
           key: "waiting",
-          label: "ждёт " + (inputLabels[host.inputKind] || "ответа"),
+          label: t("waitingFor", { kind: inputLabel(host.inputKind) || t("response") }),
           glyph: "◐",
           cls: "wait",
         };
       }
-      if (host.busy) return { key: "busy", label: "работает", glyph: "●", cls: "ok" };
-      if (host.access === "view") return { key: "view", label: "только просмотр", glyph: "◌", cls: "info" };
-      return { key: "idle", label: "простаивает", glyph: "○", cls: "idle" };
+      if (host.busy) return { key: "busy", label: t("busy"), glyph: "●", cls: "ok" };
+      if (host.access === "view") return { key: "view", label: t("viewOnly"), glyph: "◌", cls: "info" };
+      return { key: "idle", label: t("idle"), glyph: "○", cls: "idle" };
     }
 
     function makeAction(host, access, label, primary) {
@@ -564,10 +792,10 @@
       const input = document.createElement("input");
       input.className = "rename-input";
       input.maxLength = 120;
-      input.setAttribute("aria-label", "Название сессии");
+      input.setAttribute("aria-label", t("nameAria"));
       input.value = host.alias || "";
-      input.placeholder = host.sessionName || baseName(host.cwd) || "Название";
-      input.title = "Enter — сохранить, Esc — отменить, пусто — вернуть название OMP";
+      input.placeholder = host.sessionName || baseName(host.cwd) || t("namePlaceholder");
+      input.title = t("renameInputTitle");
       nameNode.replaceWith(input);
       const renameButton = row.querySelector(".rename");
       if (renameButton) renameButton.disabled = true;
@@ -599,7 +827,7 @@
           failed = true;
         }
         await refresh();
-        if (failed) showBanner("Не удалось переименовать сессию.", true);
+        if (failed) showBanner(t("renameFailed"), true);
       };
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
@@ -631,14 +859,14 @@
       title.className = "name";
       title.textContent = name;
       title.title = host.alias
-        ? host.alias + " · авто: " + (host.sessionName || host.cwd || host.instanceId)
+        ? host.alias + t("autoPrefix") + (host.sessionName || host.cwd || host.instanceId)
         : host.sessionName || host.cwd || host.instanceId;
       const rename = document.createElement("button");
       rename.type = "button";
       rename.className = "rename";
       rename.textContent = "✎";
-      rename.title = "Переименовать; пусто — вернуть название OMP";
-      rename.setAttribute("aria-label", "Переименовать сессию");
+      rename.title = t("renameTitle");
+      rename.setAttribute("aria-label", t("renameAria"));
       rename.addEventListener("click", () => beginRename(host, title, nameRow));
       nameRow.append(title, rename);
 
@@ -664,13 +892,13 @@
 
       const when = document.createElement("span");
       when.textContent = host.lastResponseAt
-        ? "ответ " + relativeTime(host.lastResponseAt)
-        : "старт " + relativeTime(host.startedAt);
+        ? t("reply") + relativeTime(host.lastResponseAt)
+        : t("start") + relativeTime(host.startedAt);
       if (host.lastResponseAt || host.startedAt) meta.append(when);
 
       if (host.participants > 1) {
         const peers = document.createElement("span");
-        peers.textContent = host.participants + " уч.";
+        peers.textContent = host.participants + " " + (host.participants === 1 ? t("userOne") : t("userMany"));
         meta.append(peers);
       }
 
@@ -678,16 +906,16 @@
 
       const actions = document.createElement("div");
       actions.className = "actions";
-      actions.append(makeAction(host, "view", "Смотреть", false));
+      actions.append(makeAction(host, "view", t("view"), false));
       if (host.access === "control") {
-        actions.append(makeAction(host, "control", "Открыть", true));
+        actions.append(makeAction(host, "control", t("open"), true));
       }
       const stop = document.createElement("button");
       stop.type = "button";
       stop.className = "act danger stop";
-      stop.textContent = "Стоп";
-      stop.title = "Закрыть OMP-сессию; сессия сохранится";
-      stop.setAttribute("aria-label", "Закрыть OMP-сессию");
+      stop.textContent = t("stop");
+      stop.title = t("stopTitle");
+      stop.setAttribute("aria-label", t("stopAria"));
       stop.addEventListener("click", () => requestStop(stop, host.instanceId, name));
       actions.append(stop);
 
@@ -701,14 +929,14 @@
       activeCount.textContent = hosts.length ? String(hosts.length) : "";
       empty.hidden = hosts.length > 0;
       if (hosts.length === 0) {
-        summary.textContent = "нет активных сессий";
+        summary.textContent = t("summaryNoActive");
       } else {
         const waiting = hosts.filter((h) => h.relayConnected && h.inputRequired).length;
         const busy = hosts.filter((h) => h.relayConnected && h.busy).length;
         summary.textContent =
-          hosts.length + " " + plural(hosts.length, "сессия", "сессии", "сессий") +
-          (waiting ? " · " + waiting + (waiting === 1 ? " ждёт" : " ждут") : "") +
-          (busy ? " · " + busy + (busy === 1 ? " работает" : " работают") : "");
+          countSessions(hosts.length) +
+          (waiting ? " · " + waiting + " " + t(waiting === 1 ? "waitingOne" : "waitingMany") : "") +
+          (busy ? " · " + busy + " " + t(busy === 1 ? "busyOne" : "busyMany") : "");
       }
     }
 
@@ -728,8 +956,8 @@
       const n = project.sessions.length;
       const active = projectActiveCount(project);
       return (
-        n + " " + plural(n, "сессия", "сессии", "сессий") +
-        (active ? " · " + active + " актив." : "")
+        countSessions(n) +
+        (active ? " · " + active + " " + t("activeCount") : "")
       );
     }
 
@@ -759,7 +987,7 @@
       if (projects.length === 0) {
         const emptyBox = document.createElement("div");
         emptyBox.className = "empty";
-        emptyBox.textContent = query ? "Ничего не найдено." : "Проектов нет.";
+        emptyBox.textContent = query ? t("nothingFound") : t("noProjects");
         projectsList.append(emptyBox);
         renderProjectDetail(null);
         return;
@@ -789,7 +1017,7 @@
       if (!project) {
         const placeholder = document.createElement("div");
         placeholder.className = "empty";
-        placeholder.textContent = "Выбери проект слева.";
+        placeholder.textContent = t("selectProject");
         projectDetail.append(placeholder);
         return;
       }
@@ -812,13 +1040,13 @@
       const newButton = document.createElement("button");
       newButton.type = "button";
       newButton.className = "act start";
-      newButton.textContent = "Новая сессия";
+      newButton.textContent = t("newSession");
       newButton.disabled = starting;
       const isTemp = project.cwd === "/tmp";
       newButton.addEventListener("click", () =>
         startSession(
           isTemp ? { temp: true } : { cwd: project.cwd },
-          isTemp ? "Временная сессия /tmp" : formatPath(project.cwd)
+          isTemp ? t("tempSessionLabel") : formatPath(project.cwd)
         )
       );
       actions.append(newButton);
@@ -836,9 +1064,9 @@
         const sMeta = document.createElement("div");
         sMeta.className = "psession-meta";
         const parts = [];
-        if (session.activeInstanceId) parts.push("активна");
-        if (session.lastResponseAt) parts.push("ответ " + relativeTime(session.lastResponseAt));
-        else if (session.startedAt) parts.push("старт " + relativeTime(session.startedAt));
+        if (session.activeInstanceId) parts.push(t("active"));
+        if (session.lastResponseAt) parts.push(t("reply") + relativeTime(session.lastResponseAt));
+        else if (session.startedAt) parts.push(t("start") + relativeTime(session.startedAt));
         sMeta.textContent = parts.join(" · ");
         text.append(title, sMeta);
 
@@ -855,13 +1083,13 @@
           open.target = "_blank";
           open.rel = "noopener noreferrer";
           open.referrerPolicy = "no-referrer";
-          open.textContent = access === "view" ? "Смотреть" : "Открыть";
+          open.textContent = access === "view" ? t("view") : t("open");
           const stop = document.createElement("button");
           stop.type = "button";
           stop.className = "act danger stop";
-          stop.textContent = "Стоп";
-          stop.title = "Закрыть OMP-сессию; сессия сохранится";
-          stop.setAttribute("aria-label", "Закрыть OMP-сессию");
+          stop.textContent = t("stop");
+          stop.title = t("stopTitle");
+          stop.setAttribute("aria-label", t("stopAria"));
           stop.disabled = starting;
           stop.addEventListener("click", () =>
             requestStop(stop, session.activeInstanceId, sessionTitle(session))
@@ -871,7 +1099,7 @@
           const resume = document.createElement("button");
           resume.type = "button";
           resume.className = "act start";
-          resume.textContent = "Продолжить";
+          resume.textContent = t("resume");
           resume.disabled = starting;
           resume.addEventListener("click", () =>
             startSession({ cwd: project.cwd, resume: session.sessionId }, sessionTitle(session))
@@ -879,8 +1107,8 @@
           const del = document.createElement("button");
           del.type = "button";
           del.className = "act danger delete";
-          del.textContent = "Удалить";
-          del.title = "Удалить сессию и её историю без возможности восстановления";
+          del.textContent = t("delete");
+          del.title = t("deleteTitle");
           del.disabled = starting;
           del.addEventListener("click", () =>
             requestDelete(del, session.sessionId, project.cwd, sessionTitle(session))
@@ -893,7 +1121,7 @@
       if (project.sessions.length === 0) {
         const noSessions = document.createElement("div");
         noSessions.className = "project-empty";
-        noSessions.textContent = "Истории сессий пока нет — можно начать новую.";
+        noSessions.textContent = t("noSessions");
         sessions.append(noSessions);
       }
       projectDetail.append(head, sessions);
@@ -906,12 +1134,12 @@
       projectsList.textContent = "";
       const loading = document.createElement("div");
       loading.className = "empty";
-      loading.textContent = "Загрузка проектов…";
+      loading.textContent = t("loadingProjects");
       projectsList.append(loading);
       projectDetail.replaceChildren();
       const detailLoading = document.createElement("div");
       detailLoading.className = "empty";
-      detailLoading.textContent = "Загрузка…";
+      detailLoading.textContent = t("loadingShort");
       projectDetail.append(detailLoading);
       try {
         const response = await fetch(new URL("api/catalog", location.href), {
@@ -920,7 +1148,7 @@
           headers: { accept: "application/json" },
         });
         if (response.status === 401 || response.status === 403) {
-          showBanner("Нет доступа к hub. Обнови страницу после логина.", true);
+          showBanner(t("noAccessHub"), true);
           return;
         }
         if (!response.ok) throw new Error("bad status");
@@ -931,7 +1159,7 @@
         renderProjects();
         if (!linkBanner) showBanner("");
       } catch {
-        showBanner("Не удалось загрузить проекты.", true);
+        showBanner(t("loadProjectsFailed"), true);
       } finally {
         catalogLoading = false;
         refreshButton.disabled = false;
@@ -961,12 +1189,12 @@
       }
       if (!popup) return null;
       try {
-        popup.document.title = "Запускаю OMP…";
+        popup.document.title = t("startingOmp");
         // about:blank has no body until its document is populated in some browsers.
         if (!popup.document.body) popup.document.write("<!doctype html><meta charset=utf-8><body></body>");
         popup.document.body.style.cssText =
           "margin:0;padding:32px 24px;font:16px/1.5 system-ui,sans-serif;color:#121418;background:#f5f6f8";
-        popup.document.body.textContent = "Запускаю OMP…";
+        popup.document.body.textContent = t("startingOmp");
         popup.opener = null;
       } catch {}
       return popup;
@@ -979,7 +1207,7 @@
       starting = true;
       refreshButton.disabled = true;
       for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = true;
-      showBanner("Запускаю OMP: " + label + "…", false);
+      showBanner(t("startingOmpLabel", { label }), false);
       let result = null;
       let fallbackUrl = null;
       try {
@@ -1015,7 +1243,7 @@
         }
       } catch (err) {
         if (popup && !popup.closed) { try { popup.close(); } catch {} }
-        showBanner("Не удалось запустить: " + (err instanceof Error ? err.message : "ошибка"), true);
+        showBanner(t("startFailed", { msg: err instanceof Error ? err.message : t("error") }), true);
       } finally {
         starting = false;
         refreshButton.disabled = false;
@@ -1025,18 +1253,18 @@
         if (result.opened) {
           if (currentView === "projects") await loadCatalog();
           else await refresh();
-          showBanner("Сессия открыта в новой вкладке.", false);
+          showBanner(t("sessionOpened"), false);
         } else if (result.fallback) {
           if (currentView === "projects") await loadCatalog();
           else await refresh();
-          showLinkBanner("Новая вкладка не открылась автоматически.", fallbackUrl);
+          showLinkBanner(t("newTabBlocked"), fallbackUrl);
         } else {
           setView("active", false);
           await refresh();
           showBanner(
             result.pending
-              ? (result.message || "OMP запущен, но сессия ещё не появилась.")
-              : "OMP запущен.",
+              ? (result.message || t("ompStartedPending"))
+              : t("ompStarted"),
             false
           );
         }
@@ -1048,19 +1276,19 @@
       if (button.dataset.confirm === "1") {
         button.dataset.confirm = "";
         if (button._resetTimer) clearTimeout(button._resetTimer);
-        button.textContent = "Стоп";
+        button.textContent = t("stop");
         stopSession(instanceId, label);
         return;
       }
       button.dataset.confirm = "1";
-      button.textContent = "Точно?";
-      button.title = "Нажми ещё раз, чтобы закрыть OMP-сессию; история сохранится";
+      button.textContent = t("confirm");
+      button.title = t("stopConfirmTitle");
       if (button._resetTimer) clearTimeout(button._resetTimer);
       button._resetTimer = setTimeout(() => {
         if (button.dataset.confirm !== "1") return;
         button.dataset.confirm = "";
-        button.textContent = "Стоп";
-        button.title = "Закрыть OMP-сессию; сессия сохранится";
+        button.textContent = t("stop");
+        button.title = t("stopTitle");
       }, 4000);
     }
 
@@ -1069,7 +1297,7 @@
       starting = true;
       refreshButton.disabled = true;
       for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = true;
-      showBanner("Закрываю OMP: " + label + "…", false);
+      showBanner(t("stoppingOmp", { label }), false);
       let done = null;
       try {
         const response = await fetch(new URL("api/stop", location.href), {
@@ -1086,7 +1314,7 @@
         if (!response.ok) throw new Error(data.message || data.error || "stop failed");
         done = data;
       } catch (err) {
-        showBanner("Не удалось закрыть: " + (err instanceof Error ? err.message : "ошибка"), true);
+        showBanner(t("stopFailed", { msg: err instanceof Error ? err.message : t("error") }), true);
       } finally {
         starting = false;
         refreshButton.disabled = false;
@@ -1095,7 +1323,7 @@
       if (done) {
         if (currentView === "projects") await loadCatalog();
         else await refresh();
-        showBanner(done.pending ? (done.message || "OMP закрывается.") : "Сессия закрыта.", false);
+        showBanner(done.pending ? (done.message || t("ompClosing")) : t("sessionClosed"), false);
       }
     }
 
@@ -1104,19 +1332,19 @@
       if (button.dataset.confirm === "1") {
         button.dataset.confirm = "";
         if (button._resetTimer) clearTimeout(button._resetTimer);
-        button.textContent = "Удалить";
+        button.textContent = t("delete");
         deleteSession(sessionId, cwd, label);
         return;
       }
       button.dataset.confirm = "1";
-      button.textContent = "Точно?";
-      button.title = "Нажми ещё раз: сессия и её история будут удалены";
+      button.textContent = t("confirm");
+      button.title = t("deleteConfirmTitle");
       if (button._resetTimer) clearTimeout(button._resetTimer);
       button._resetTimer = setTimeout(() => {
         if (!button.dataset.confirm) return;
         button.dataset.confirm = "";
-        button.textContent = "Удалить";
-        button.title = "Удалить сессию и её историю без возможности восстановления";
+        button.textContent = t("delete");
+        button.title = t("deleteTitle");
       }, 4000);
     }
 
@@ -1125,7 +1353,7 @@
       starting = true;
       refreshButton.disabled = true;
       for (const button of document.querySelectorAll(".start, .stop, .delete")) button.disabled = true;
-      showBanner("Удаляю сессию: " + label + "…", false);
+      showBanner(t("deletingSession", { label }), false);
       let deleted = false;
       try {
         const response = await fetch(new URL("api/delete", location.href), {
@@ -1142,7 +1370,7 @@
         if (!response.ok) throw new Error(data.message || data.error || "delete failed");
         deleted = true;
       } catch (err) {
-        showBanner("Не удалось удалить: " + (err instanceof Error ? err.message : "ошибка"), true);
+        showBanner(t("deleteFailed", { msg: err instanceof Error ? err.message : t("error") }), true);
       } finally {
         starting = false;
         refreshButton.disabled = false;
@@ -1150,7 +1378,7 @@
       }
       if (deleted) {
         await loadCatalog();
-        showBanner("Сессия удалена.", false);
+        showBanner(t("sessionDeleted"), false);
       }
     }
 
@@ -1166,7 +1394,7 @@
         });
         if (response.status === 401 || response.status === 403) {
           if (!editing) {
-            showBanner("Нет доступа. Войдите заново.", true);
+            showBanner(t("noAccessLogin"), true);
             render([], Date.now());
           }
           return;
@@ -1178,7 +1406,7 @@
         render(hosts, data.updatedAt || Date.now());
         if (!linkBanner) showBanner("");
       } catch {
-        showBanner("Не удалось загрузить список сессий.", true);
+        showBanner(t("loadHostsFailed"), true);
       } finally {
         refreshing = false;
         refreshButton.disabled = false;
@@ -1209,17 +1437,35 @@
     projectFilter.addEventListener("input", renderProjects);
     tempSessionBtn.addEventListener("click", () => {
       if (starting) return;
-      startSession({ temp: true }, "Временная сессия /tmp");
+      startSession({ temp: true }, t("tempSessionLabel"));
     });
     newFolderForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const slug = newSlug.value.trim();
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(slug)) {
-        showBanner("Имя папки: буквы, цифры, точка, дефис, подчёркивание; до 64 символов.", true);
+        showBanner(t("newFolderInvalid"), true);
         return;
       }
       startSession({ create: slug }, "~/repos/" + slug);
     });
+    function setLanguage(next) {
+      const value = next === "ru" ? "ru" : "en";
+      if (value === lang) return;
+      lang = value;
+      try {
+        localStorage.setItem("hub-lang", lang);
+      } catch {}
+      applyLanguage();
+      if (currentView === "projects") loadCatalog();
+      else refresh();
+    }
+    langToggle.addEventListener("click", () => setLanguage(lang === "en" ? "ru" : "en"));
+    window.addEventListener("storage", (event) => {
+      if (event.key !== "hub-lang") return;
+      const next = event.newValue === "ru" ? "ru" : "en";
+      if (next !== lang) setLanguage(next);
+    });
+    applyLanguage();
     tick();
     refresh();
   </script>

@@ -119,15 +119,15 @@ function error(code: string, status: number): Response {
 
 function errorPage(status: number, code: string): Response {
   const messages: Record<string, string> = {
-    not_found: "Сессия уже завершилась.",
-    access_unavailable: "Сессия опубликована только для просмотра.",
-    unreachable: "Сессия не отвечает.",
-    timeout: "Хост не ответил вовремя.",
-    stale_generation: "Сессия переключилась. Вернитесь к списку.",
-    forbidden: "Нет доступа.",
+    not_found: "The session has already ended.",
+    access_unavailable: "The session is published as view-only.",
+    unreachable: "The session is not responding.",
+    timeout: "The host did not respond in time.",
+    stale_generation: "The session switched. Return to the list.",
+    forbidden: "Access denied.",
   };
-  const message = messages[code] ?? "Не удалось получить ссылку.";
-  const body = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>collab-hub</title><body style="font:16px system-ui;padding:24px;max-width:560px;margin:auto"><h1>Не удалось открыть сессию</h1><p>${message}</p><p><a href="/hub/">К списку</a></p>`;
+  const message = messages[code] ?? "Failed to get the link.";
+  const body = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>collab-hub</title><body style="font:16px system-ui;padding:24px;max-width:560px;margin:auto"><h1>Failed to open the session</h1><p>${message}</p><p><a href="/hub/">Back to the list</a></p>`;
   return new Response(body, { status, headers: HTML_HEADERS });
 }
 
@@ -605,7 +605,7 @@ async function listCatalog(): Promise<{ updatedAt: number; reposDir: string; pro
     } else {
       project.sessions.set(host.sessionId, {
         sessionId: host.sessionId,
-        title: host.sessionName || "новая сессия",
+        title: host.sessionName || "new session",
         alias: aliases[host.sessionId] ?? aliases[host.instanceId] ?? null,
         startedAt: host.startedAt,
         lastResponseAt: host.lastResponseAt,
@@ -1173,7 +1173,7 @@ const server = Bun.serve({
          data: Buffer.from(bytes).toString("base64"),
        });
      } catch {
-       return json({ error: "launcher_unavailable", message: "launcher недоступен" }, 503);
+       return json({ error: "launcher_unavailable", message: "launcher unavailable" }, 503);
      }
      if (reply.ok !== true) {
        const detail = typeof reply.error === "string" ? reply.error.slice(0, 400) : "upload failed";
@@ -1239,12 +1239,12 @@ const server = Bun.serve({
           reply = await launcherQuery(request);
         } catch {
           return json(
-            { error: "launcher_unavailable", message: "launcher недоступен; проверь cron/service" },
+            { error: "launcher_unavailable", message: "launcher unavailable; check cron/service" },
             503,
           );
         }
         if (reply.ok !== true) {
-          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "OMP не запустился";
+          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "OMP did not start";
           return json({ error: "start_failed", message: detail }, 502);
         }
         const sessionId = reply.sessionId;
@@ -1255,7 +1255,7 @@ const server = Bun.serve({
           typeof cwd !== "string" ||
           !cwd.startsWith("/")
         ) {
-          return json({ error: "start_failed", message: "launcher вернул некорректный ответ" }, 502);
+          return json({ error: "start_failed", message: "launcher returned an invalid response" }, 502);
         }
 
         const deadline = Date.now() + START_WAIT_MS;
@@ -1273,7 +1273,7 @@ const server = Bun.serve({
             sessionId,
             cwd,
             tmux: typeof reply.tmux === "string" ? reply.tmux : null,
-            message: "OMP запущен, но collab-хост ещё не появился. Проверь tmux.",
+            message: "OMP started, but the collab host has not appeared yet. Check tmux.",
           });
         }
         const link = await generateLink(host.instanceId, host.access);
@@ -1317,12 +1317,12 @@ const server = Bun.serve({
           reply = await launcherQuery({ op: "stop", instanceId });
         } catch {
           return json(
-            { error: "launcher_unavailable", message: "launcher недоступен; проверь cron/service" },
+            { error: "launcher_unavailable", message: "launcher unavailable; check cron/service" },
             503,
           );
         }
         if (reply.ok !== true) {
-          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "OMP не завершился";
+          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "OMP did not stop";
           return json({ error: "stop_failed", message: detail }, 502);
         }
         const deadline = Date.now() + 10000;
@@ -1337,7 +1337,7 @@ const server = Bun.serve({
           ok: true,
           pending: true,
           instanceId,
-          message: "OMP закрывается, но хост ещё виден в реестре.",
+          message: "OMP is closing, but the host is still visible in the registry.",
         });
       } catch (err) {
         const hubError = err instanceof HubError ? err : new HubError(500, "internal");
@@ -1380,12 +1380,12 @@ const server = Bun.serve({
           );
         } catch {
           return json(
-            { error: "launcher_unavailable", message: "launcher недоступен; проверь cron/service" },
+            { error: "launcher_unavailable", message: "launcher unavailable; check cron/service" },
             503,
           );
         }
         if (reply.ok !== true) {
-          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "не удалось удалить сессию";
+          const detail = typeof reply.error === "string" ? reply.error.slice(0, 600) : "failed to delete session";
           const status = /active/i.test(detail) ? 409 : /not found/i.test(detail) ? 404 : 502;
           return json(
             {
